@@ -1,5 +1,6 @@
-import { useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { t } from '../i18n/index.ts'
+import { defaultHostAuthMethod, handleModalEnterKey, modalBackdropProps } from '../modal-interactions.ts'
 import { formatBytes, formatTimestamp } from '../../shared/file-utils.ts'
 import type {
   ArchiveFormat,
@@ -51,9 +52,7 @@ export function HostModal({
   const [hostname, setHostname] = useState(initial?.hostname || '')
   const [port, setPort] = useState(String(initial?.port || 22))
   const [username, setUsername] = useState(initial?.username || 'root')
-  const [authMethod, setAuthMethod] = useState<AuthMethod>(
-    initial?.authMethod || (initial?.sshAlias ? 'openssh' : 'agent')
-  )
+  const [authMethod, setAuthMethod] = useState<AuthMethod>(defaultHostAuthMethod(initial))
   const [sshAlias, setSshAlias] = useState(initial?.sshAlias || '')
   const [identityFile, setIdentityFile] = useState(initial?.identityFile || '~/.ssh/id_ed25519')
   const [secret, setSecret] = useState('')
@@ -97,8 +96,13 @@ export function HostModal({
   }
 
   return (
-    <div class="modal-backdrop" onClick={onClose}>
-      <form class="modal-card" onClick={(e) => e.stopPropagation()} onSubmit={(e) => void submit(e)}>
+    <div {...modalBackdropProps('host', onClose)}>
+      <form
+        class="modal-card"
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={(e) => void submit(e)}
+        onKeyDown={(e) => !busy && handleModalEnterKey(e, () => void submit(e))}
+      >
         <h3>{isOrcaEnvBinding ? t('host.linkTitle', { name: initial?.name || '' }) : initial?.id ? t('host.editTitle') : t('host.newTitle')}</h3>
         {isOrcaEnvBinding && (
           <p class="modal-desc">
@@ -137,7 +141,7 @@ export function HostModal({
                 <label>{t('host.hostLabel')}</label>
                 <input
                   value={hostname}
-                  placeholder="100.x.y.z ou dominio.com"
+                  placeholder={t('host.hostPlaceholder')}
                   onInput={(e) => setHostname((e.target as HTMLInputElement).value)}
                 />
               </div>
@@ -192,7 +196,7 @@ export function HostModal({
           <label>{t('host.remoteDir')}</label>
           <input
             value={defaultRemotePath}
-            placeholder="/root ou /var/www"
+            placeholder={t('host.remoteDirPlaceholder')}
             onInput={(e) => setDefaultRemotePath((e.target as HTMLInputElement).value)}
           />
         </div>
@@ -265,8 +269,13 @@ export function PromptModal({
   }
 
   return (
-    <div class="modal-backdrop" onClick={onClose}>
-      <form class="modal-card" onClick={(e) => e.stopPropagation()} onSubmit={(e) => void submit(e)}>
+    <div {...modalBackdropProps('default', onClose)}>
+      <form
+        class="modal-card"
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={(e) => void submit(e)}
+        onKeyDown={(e) => !busy && handleModalEnterKey(e, () => void submit(e))}
+      >
         <h3>{title}</h3>
         {description && <p class="modal-desc">{description}</p>}
         <div class="field">
@@ -330,8 +339,13 @@ export function CompressModal({
   }
 
   return (
-    <div class="modal-backdrop" onClick={onClose}>
-      <form class="modal-card" onClick={(e) => e.stopPropagation()} onSubmit={(e) => void submit(e)}>
+    <div {...modalBackdropProps('default', onClose)}>
+      <form
+        class="modal-card"
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={(e) => void submit(e)}
+        onKeyDown={(e) => !busy && handleModalEnterKey(e, () => void submit(e))}
+      >
         <h3>{side === 'remote' ? t('compress.titleRemote') : t('compress.titleLocal')}</h3>
         <p class="modal-desc">
           {entries.length === 1
@@ -362,7 +376,7 @@ export function CompressModal({
 
         <div class="modal-actions">
           <button type="button" class="btn ghost" onClick={onClose}>
-            Cancelar
+            {t('common.cancel')}
           </button>
           <button type="submit" class="btn primary" disabled={busy}>
             {busy ? t('compress.compressing') : t('compress.confirm', { format })}
@@ -400,9 +414,23 @@ export function ConfirmDeleteModal({
     }
   }
 
+  const cardRef = useRef<HTMLDivElement>(null)
+  const confirmRef = useRef(() => {})
+  confirmRef.current = () => {
+    if (!busy) void handleConfirm()
+  }
+  useEffect(() => {
+    // Focus usually stays on the file list behind the dialog, so listen on window.
+    const onKey = (e: KeyboardEvent) => {
+      if (handleModalEnterKey(e, () => confirmRef.current(), cardRef.current)) e.stopPropagation()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [])
+
   return (
-    <div class="modal-backdrop" onClick={onClose}>
-      <div class="modal-card" onClick={(e) => e.stopPropagation()}>
+    <div {...modalBackdropProps('default', onClose)}>
+      <div ref={cardRef} class="modal-card" onClick={(e) => e.stopPropagation()}>
         <h3>{t('delete.title', { side: side === 'remote' ? t('common.remote') : t('common.local') })}</h3>
         <p class="modal-desc">
           {entries.length === 1
@@ -510,7 +538,7 @@ export function ConflictModal({
   const activeDiff = openDiffPath ? diffByPath[openDiffPath] : null
 
   return (
-    <div class="modal-backdrop" onClick={onClose}>
+    <div {...modalBackdropProps('default', onClose)}>
       <div
         class="modal-card conflict-modal-card"
         style={{ maxWidth: activeDiff ? '580px' : '440px' }}
