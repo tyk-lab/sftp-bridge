@@ -41,6 +41,7 @@ import {
   PromptModal
 } from './components/Modals.tsx'
 import { QuickEditor } from './components/QuickEditor.tsx'
+import { openFileListEntry } from './file-list-interactions.ts'
 import { QuickHubPopover } from './components/QuickHubPopover.tsx'
 import { TransferPanel } from './components/TransferPanel.tsx'
 
@@ -1187,6 +1188,9 @@ function App() {
   const rightToLeftDir = computeDirection(rightPane.endpoint, leftPane.endpoint)
   const canTransferLeftToRight = Boolean(leftToRightDir && leftConnected && rightConnected)
   const canTransferRightToLeft = Boolean(rightToLeftDir && leftConnected && rightConnected)
+  const fileListShortcutBlocked = Boolean(
+    modal || contextMenu || editorState || previewState || tailSession || connectionsOpen || hubOpen
+  )
 
   const contextCallbacks = {
     onClose: () => setContextMenu(null),
@@ -1301,6 +1305,7 @@ function App() {
     const connected = paneId === 'left' ? leftConnected : rightConnected
     const transferDir = paneId === 'left' ? leftToRightDir : rightToLeftDir
     const canTransfer = paneId === 'left' ? canTransferLeftToRight : canTransferRightToLeft
+    const canDeleteFromList = connected && !pane.loading && !fileListShortcutBlocked
     const narrow = paneId === 'left' ? leftPaneNarrow : rightPaneNarrow
     const hostId = ep?.kind === 'remote' ? ep.hostId : undefined
     const profile = hostId ? hosts.find((h) => h.id === hostId) : undefined
@@ -1347,12 +1352,10 @@ function App() {
         onRefresh={() => void refreshPane(paneId)}
         onToggleBookmark={() => void handleToggleBookmark(paneId)}
         onSelectChange={(next) => patchPane(paneId, { selected: next })}
-        onOpenEntry={(entry) => {
-          if (entry.isDirectory) void navigatePane(paneId, entry.path, { kind: 'enter', name: entry.name })
-          else if (entry.isImage) void openImagePreview(paneId, entry)
-          else if (entry.isEditableText) void openEditorForEntry(paneId, entry, false)
-          else if (canTransfer) void enqueueTransfer(paneId, [entry])
-        }}
+        onOpenEntry={(entry) => openFileListEntry(paneId, side, entry, contextCallbacks, canTransfer)}
+        onDeleteSelected={
+          canDeleteFromList ? (entries) => contextCallbacks.onDelete(paneId, entries) : undefined
+        }
         onContextMenu={(e, entries) =>
           setContextMenu({
             x: e.clientX,
