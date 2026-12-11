@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { computeMenuPosition, type MenuPosition } from '../../shared/menu-position.ts'
 import type { FileEntry, PaneId } from '../../shared/types.ts'
 import { Icon } from './Icons.tsx'
 
@@ -57,8 +58,27 @@ export function ContextMenu({
   }, [callbacks])
 
   // Keep menu inside viewport bounds
-  const left = Math.min(menu.x, Math.max(8, window.innerWidth - 230))
-  const top = Math.min(menu.y, Math.max(8, window.innerHeight - 360))
+  const [position, setPosition] = useState<MenuPosition | null>(null)
+
+  useLayoutEffect(() => {
+    const reposition = () => {
+      const el = ref.current
+      if (!el) return
+      setPosition(
+        computeMenuPosition({
+          x: menu.x,
+          y: menu.y,
+          menuWidth: el.offsetWidth,
+          menuHeight: el.scrollHeight + el.offsetHeight - el.clientHeight,
+          viewportWidth: window.innerWidth,
+          viewportHeight: window.innerHeight
+        })
+      )
+    }
+    reposition()
+    window.addEventListener('resize', reposition)
+    return () => window.removeEventListener('resize', reposition)
+  }, [menu])
 
   const single = menu.entries.length === 1 ? menu.entries[0] : null
   const hasSelection = menu.entries.length > 0
@@ -69,7 +89,15 @@ export function ContextMenu({
   }
 
   return (
-    <div ref={ref} class="context-menu" style={{ left: `${left}px`, top: `${top}px` }}>
+    <div
+      ref={ref}
+      class="context-menu"
+      style={
+        position
+          ? { left: `${position.left}px`, top: `${position.top}px`, maxHeight: `${position.maxHeight}px` }
+          : { left: '0px', top: '0px', visibility: 'hidden' }
+      }
+    >
       {single?.isDirectory && (
         <button class="ctx-item" onClick={() => run(() => callbacks.onOpenFolder(menu.paneId, single))}>
           <span class="ctx-item-left">
