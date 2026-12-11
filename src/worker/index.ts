@@ -46,6 +46,7 @@ import {
 } from './local-fs.ts'
 import { NativeEditor } from './native-editor.ts'
 import { type RemoteTransport, SFTP_OPEN_FLAGS, SshSftpTransport } from './ssh-sftp-client.ts'
+import { openSshTerminal } from './ssh-terminal.ts'
 import { TransferManager } from './transfer-manager.ts'
 import type { TailHandle } from './transport-types.ts'
 
@@ -1014,6 +1015,13 @@ export default function activate(orca: OrcaWorkerApi): void {
     const transport = await resolveActiveTransport(hostId)
     const extractedTo = await transport.extract(archivePath, destinationDir, createSubfolder)
     return { extractedTo }
+  })
+
+  handle('terminal.openSsh', async ({ hostId, path }) => {
+    if (!cachedHosts.length) await refreshHosts()
+    const profile = cachedHosts.find((h) => h.id === hostId)
+    if (!profile) throw new Error('未找到该远程主机，请刷新主机列表后重试。')
+    return openSshTerminal(orca, profile, path)
   })
 
   handle('editor.openRemote', async ({ path, hostId }) => {

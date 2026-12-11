@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { posixDirname } from '../../shared/file-utils.ts'
 import { computeMenuPosition, type MenuPosition } from '../../shared/menu-position.ts'
 import type { FileEntry, PaneId } from '../../shared/types.ts'
 import { t } from '../i18n/index.ts'
@@ -11,6 +12,7 @@ export interface ContextMenuState {
   transferLabel: string
   transferIcon: 'upload' | 'download' | 'arrows-up-down'
   entries: FileEntry[]
+  canOpenTerminal?: boolean
 }
 
 export interface ContextMenuCallbacks {
@@ -29,6 +31,7 @@ export interface ContextMenuCallbacks {
   onCopyPath: (entry: FileEntry) => void
   onDelete: (paneId: PaneId, entries: FileEntry[]) => void
   onRefresh: (paneId: PaneId) => void
+  onOpenTerminal: (paneId: PaneId, path?: string) => void
   canTransfer: boolean
 }
 
@@ -228,6 +231,23 @@ export function ContextMenu({
       )}
 
       <div class="ctx-sep" />
+      {menu.canOpenTerminal && (
+        <button
+          class="ctx-item"
+          onClick={() =>
+            run(() =>
+              callbacks.onOpenTerminal(
+                menu.paneId,
+                single ? (single.isDirectory ? single.path : posixDirname(single.path)) : undefined
+              )
+            )
+          }
+        >
+          <span class="ctx-item-left">
+            <Icon name="terminal" size={13} /> {t('ctx.openTerminalHere')}
+          </span>
+        </button>
+      )}
       <button class="ctx-item" onClick={() => run(() => callbacks.onRefresh(menu.paneId))}>
         <span class="ctx-item-left">
           <Icon name="refresh" size={13} /> {t('ctx.refresh')}

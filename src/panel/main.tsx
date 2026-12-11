@@ -1292,6 +1292,20 @@ function App() {
       if (ep) setModal({ kind: 'delete', paneId, side: ep.kind, entries })
     },
     onRefresh: (paneId: PaneId) => void refreshPane(paneId),
+    onOpenTerminal: (paneId: PaneId, path?: string) => {
+      const pane = getPane(paneId)
+      if (pane.endpoint?.kind !== 'remote') return
+      const hostId = pane.endpoint.hostId
+      void requestWorker('terminal.openSsh', { hostId, path: path ?? pane.path })
+        .then((res) =>
+          notify(
+            t(res.focused ? 'notify.terminalOpened' : 'notify.terminalOpenedNoFocus', {
+              host: getEndpointTitle(pane.endpoint)
+            })
+          )
+        )
+        .catch((err) => notify(err instanceof Error ? err.message : String(err), true))
+    },
     canTransfer: contextMenu
       ? contextMenu.paneId === 'left'
         ? canTransferLeftToRight
@@ -1387,6 +1401,9 @@ function App() {
         onToggleHidden={() => patchPane(paneId, (prev) => ({ ...prev, showHidden: !prev.showHidden }))}
         onNavigate={(p, rel) => void navigatePane(paneId, p, rel)}
         onRefresh={() => void refreshPane(paneId)}
+        onOpenTerminal={
+          side === 'remote' && connected ? () => contextCallbacks.onOpenTerminal(paneId) : undefined
+        }
         onToggleBookmark={() => void handleToggleBookmark(paneId)}
         onSelectChange={(next) => patchPane(paneId, { selected: next })}
         onOpenEntry={(entry) => openFileListEntry(paneId, side, entry, contextCallbacks, canTransfer)}
@@ -1400,7 +1417,8 @@ function App() {
             paneId,
             transferLabel,
             transferIcon,
-            entries
+            entries,
+            canOpenTerminal: side === 'remote' && connected
           })
         }
         onTransferSelected={(entries) => void enqueueTransfer(paneId, entries)}

@@ -45,6 +45,7 @@ export interface FilePaneProps {
   onToggleHidden: () => void
   onNavigate: (path: string, relativeAction?: { kind: 'enter'; name: string } | { kind: 'up' }) => void
   onRefresh: () => void
+  onOpenTerminal?: () => void
   onToggleBookmark: () => void
   onSelectChange: (next: Set<string>) => void
   onOpenEntry: (entry: FileEntry) => void
@@ -578,6 +579,11 @@ export function FilePane(props: FilePaneProps) {
             </div>
           </div>
 
+          {props.onOpenTerminal && (
+            <button class="icon-btn" title={t('pane.openTerminal')} onClick={props.onOpenTerminal}>
+              <Icon name="terminal" size={13} />
+            </button>
+          )}
           {props.narrow && (
             <button class="icon-btn" title={t('pane.refreshList')} onClick={props.onRefresh}>
               <Icon name="refresh" size={13} />

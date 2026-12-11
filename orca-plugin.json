@@ -140,6 +140,9 @@
       "kind": "workspace:write"
     },
     {
+      "kind": "terminal:send"
+    },
+    {
       "kind": "storage:own"
     },
     {

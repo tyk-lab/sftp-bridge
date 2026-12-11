@@ -157,6 +157,12 @@ declare module 'orca' {
       output: { extractedTo: string }
     }
 
+    // Local Orca terminal with an ssh session to the host
+    'terminal.openSsh': {
+      input: { hostId: string; path?: string }
+      output: { terminalId: string; focused: boolean }
+    }
+
     // Quick text editor
     'editor.openRemote': {
       input: { path: string; hostId: string }
