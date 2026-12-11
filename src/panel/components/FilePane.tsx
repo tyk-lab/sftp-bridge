@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { formatBytes, formatTimestamp, posixDirname } from '../../shared/file-utils.ts'
 import { deduplicateHostsForDisplay } from '../../shared/host-display.ts'
+import { handleFileListDeleteKey } from '../file-list-interactions.ts'
 import type {
   BookmarkEntry,
   FileEntry,
@@ -46,6 +47,7 @@ export interface FilePaneProps {
   onToggleBookmark: () => void
   onSelectChange: (next: Set<string>) => void
   onOpenEntry: (entry: FileEntry) => void
+  onDeleteSelected?: (entries: FileEntry[]) => void
   onContextMenu: (e: MouseEvent, entries: FileEntry[]) => void
   onTransferSelected: (entries: FileEntry[]) => void
   onDropFromOtherPane: (entries: FileEntry[]) => void
@@ -697,7 +699,11 @@ export function FilePane(props: FilePaneProps) {
             </button>
           </div>
 
-          <div class="file-list">
+          <div
+            class="file-list"
+            tabIndex={0}
+            onKeyDown={(event) => handleFileListDeleteKey(event, selectedEntries, props.onDeleteSelected)}
+          >
             {props.path && props.path !== '/' && !search && (
               <div
                 class="file-row"
