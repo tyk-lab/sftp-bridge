@@ -48,6 +48,7 @@ export function Icon({
     | 'zap'
     | 'server'
     | 'network-folder'
+    | 'globe'
   size?: number
   color?: string
 }) {
@@ -374,6 +375,14 @@ export function Icon({
           <rect x="2" y="14" width="20" height="7" rx="2" />
           <line x1="6" y1="6.5" x2="6.01" y2="6.5" />
           <line x1="6" y1="17.5" x2="6.01" y2="17.5" />
+        </svg>
+      )
+    case 'globe':
+      return (
+        <svg {...common}>
+          <circle cx="12" cy="12" r="9" />
+          <path d="M3 12h18" />
+          <path d="M12 3a15 15 0 0 1 0 18a15 15 0 0 1 0-18Z" />
         </svg>
       )
     case 'network-folder':

@@ -1,4 +1,5 @@
 import { formatBytes, formatEta, formatSpeed } from '../../shared/file-utils.ts'
+import { t } from '../i18n/index.ts'
 import type { TransferItem, TransferPriority, TransferSnapshot } from '../../shared/types.ts'
 import { Icon } from './Icons.tsx'
 
@@ -15,17 +16,17 @@ export interface TransferPanelProps {
 function statusLabel(status: TransferItem['status']): string {
   switch (status) {
     case 'running':
-      return 'Transferindo'
+      return t('tx.running')
     case 'queued':
-      return 'Na fila'
+      return t('tx.queued')
     case 'paused':
-      return 'Pausado'
+      return t('tx.paused')
     case 'completed':
-      return 'Concluído'
+      return t('tx.completed')
     case 'error':
-      return 'Erro'
+      return t('tx.error')
     case 'cancelled':
-      return 'Cancelado'
+      return t('tx.cancelled')
   }
 }
 
@@ -40,17 +41,17 @@ export function TransferPanel({ snapshot, onAction, onSetPriority, onReorder }: 
         <div class="transfer-toolbar-row">
           <div class="transfer-stats">
             <span>
-              <strong>{snapshot.activeCount}</strong> ativas
+              <strong>{snapshot.activeCount}</strong> {t('tx.statsActiveLabel')}
             </span>
             <span>·</span>
             <span>
-              <strong>{snapshot.queuedCount}</strong> na fila
+              <strong>{snapshot.queuedCount}</strong> {t('tx.statsQueuedLabel')}
             </span>
             {snapshot.pausedCount > 0 && (
               <>
                 <span>·</span>
                 <span>
-                  <strong>{snapshot.pausedCount}</strong> pausadas
+                  <strong>{snapshot.pausedCount}</strong> {t('tx.statsPausedLabel')}
                 </span>
               </>
             )}
@@ -62,25 +63,25 @@ export function TransferPanel({ snapshot, onAction, onSetPriority, onReorder }: 
             class="btn xs"
             disabled={!hasRunningOrQueued}
             onClick={() => onAction('pauseAll')}
-            title="Pausar todas as transferências ativas e na fila"
+            title={t('tx.pauseAllTitle')}
           >
-            <Icon name="pause" size={11} /> Pausar
+            <Icon name="pause" size={11} /> {t('tx.pause')}
           </button>
           <button
             class="btn xs"
             disabled={!hasPaused}
             onClick={() => onAction('resumeAll')}
-            title="Retomar todas as transferências pausadas"
+            title={t('tx.resumeAllTitle')}
           >
-            <Icon name="play" size={11} /> Retomar
+            <Icon name="play" size={11} /> {t('tx.resume')}
           </button>
           <button
             class="btn xs ghost"
             disabled={!hasCompleted}
             onClick={() => onAction('clearCompleted')}
-            title="Limpar concluídas e canceladas"
+            title={t('tx.clearTitle')}
           >
-            Limpar
+            {t('tx.clear')}
           </button>
         </div>
       </div>
@@ -88,10 +89,9 @@ export function TransferPanel({ snapshot, onAction, onSetPriority, onReorder }: 
       {snapshot.items.length === 0 ? (
         <div class="empty-state">
           <Icon name="sync" size={24} />
-          <h3>Nenhuma transferência na fila</h3>
+          <h3>{t('tx.emptyTitle')}</h3>
           <p>
-            Clique com o botão direito em arquivos ou pastas (ou arraste entre painéis Local ⇄ Remoto ou
-            Remoto ⇄ Remoto no modo dividido) para iniciar transferências.
+            {t('tx.emptyDesc')}
           </p>
         </div>
       ) : (
@@ -116,10 +116,10 @@ export function TransferPanel({ snapshot, onAction, onSetPriority, onReorder }: 
                       class={`tx-dir ${item.direction}`}
                       title={
                         item.direction === 'remote-to-remote'
-                          ? 'Transferência direta Remoto ⇄ Remoto'
+                          ? t('tx.dirR2R')
                           : item.direction === 'upload'
-                            ? 'Upload para servidor'
-                            : 'Download para local'
+                            ? t('tx.dirUpload')
+                            : t('tx.dirDownload')
                       }
                     >
                       {item.direction === 'remote-to-remote' ? '⇄' : item.direction === 'upload' ? '↑' : '↓'}
@@ -133,7 +133,7 @@ export function TransferPanel({ snapshot, onAction, onSetPriority, onReorder }: 
 
                 <div class="tx-paths" title={`${item.sourcePath} → ${item.targetPath}`}>
                   {item.direction === 'remote-to-remote'
-                    ? `${item.sourceHostName || 'Remoto A'}:${item.sourcePath} → ${item.targetHostName || 'Remoto B'}:${item.targetPath}`
+                    ? `${item.sourceHostName || t('tx.remoteA')}:${item.sourcePath} → ${item.targetHostName || t('tx.remoteB')}:${item.targetPath}`
                     : `${item.hostName} · ${item.sourcePath} → ${item.targetPath}`}
                 </div>
 
@@ -146,14 +146,14 @@ export function TransferPanel({ snapshot, onAction, onSetPriority, onReorder }: 
                     {pct}% · {formatBytes(item.bytesTransferred)}
                     {item.totalBytes > 0 ? ` / ${formatBytes(item.totalBytes)}` : ''}
                     {item.isDirectory && item.filesTotal > 0
-                      ? ` (${item.filesCompleted}/${item.filesTotal} arq.)`
+                      ? ` (${t('tx.filesProgress', { done: item.filesCompleted, total: item.filesTotal })})`
                       : ''}
                   </span>
                   <span>
                     {item.status === 'running'
-                      ? `${formatSpeed(item.speedBps)} · ETA ${formatEta(item.etaSeconds)}`
+                      ? `${formatSpeed(item.speedBps)} · ${t('tx.eta', { eta: formatEta(item.etaSeconds) })}`
                       : item.status === 'paused'
-                        ? 'Pausado (retoma do mesmo ponto)'
+                        ? t('tx.pausedResumeNote')
                         : ''}
                   </span>
                 </div>
@@ -169,34 +169,34 @@ export function TransferPanel({ snapshot, onAction, onSetPriority, onReorder }: 
                     {canPause && (
                       <button
                         class="btn xs"
-                        title="Pausar transferência"
+                        title={t('tx.pauseTitle')}
                         onClick={() => onAction('pause', item.id)}
                       >
-                        <Icon name="pause" size={11} /> Pausar
+                        <Icon name="pause" size={11} /> {t('tx.pause')}
                       </button>
                     )}
                     {canResume && (
                       <button
                         class="btn xs primary"
-                        title="Iniciar / retomar transferência"
+                        title={t('tx.resumeTitle')}
                         onClick={() => onAction('resume', item.id)}
                       >
-                        <Icon name="play" size={11} /> {item.status === 'error' ? 'Tentar' : 'Iniciar'}
+                        <Icon name="play" size={11} /> {item.status === 'error' ? t('tx.retry') : t('tx.start')}
                       </button>
                     )}
                     {canStop && (
                       <button
                         class="btn xs"
-                        title="Parar / cancelar transferência"
+                        title={t('tx.stopTitle')}
                         onClick={() => onAction('cancel', item.id)}
                       >
-                        <Icon name="stop" size={11} /> Parar
+                        <Icon name="stop" size={11} /> {t('tx.stop')}
                       </button>
                     )}
                     {!canStop && (
                       <button
                         class="icon-btn"
-                        title="Remover da lista"
+                        title={t('tx.removeTitle')}
                         onClick={() => onAction('remove', item.id)}
                       >
                         <Icon name="trash" size={12} />
@@ -208,33 +208,33 @@ export function TransferPanel({ snapshot, onAction, onSetPriority, onReorder }: 
                     <div class="tx-btn-group">
                       <select
                         class="priority-select"
-                        title="Prioridade na fila"
+                        title={t('tx.priorityTitle')}
                         value={item.priority}
                         onChange={(e) =>
                           onSetPriority(item.id, (e.target as HTMLSelectElement).value as TransferPriority)
                         }
                       >
-                        <option value="high">Alta</option>
-                        <option value="normal">Normal</option>
-                        <option value="low">Baixa</option>
+                        <option value="high">{t('tx.prioHigh')}</option>
+                        <option value="normal">{t('tx.prioNormal')}</option>
+                        <option value="low">{t('tx.prioLow')}</option>
                       </select>
                       <button
                         class="icon-btn"
-                        title="Mover para o topo (baixar/enviar primeiro)"
+                        title={t('tx.moveTop')}
                         onClick={() => onReorder(item.id, 'top')}
                       >
                         <Icon name="chevrons-up" size={12} />
                       </button>
                       <button
                         class="icon-btn"
-                        title="Subir na fila"
+                        title={t('tx.moveUp')}
                         onClick={() => onReorder(item.id, 'up')}
                       >
                         <Icon name="arrow-up" size={12} />
                       </button>
                       <button
                         class="icon-btn"
-                        title="Descer na fila"
+                        title={t('tx.moveDown')}
                         onClick={() => onReorder(item.id, 'down')}
                       >
                         <Icon name="arrow-down" size={12} />

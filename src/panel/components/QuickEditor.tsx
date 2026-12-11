@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { formatBytes, isMarkdownFile } from '../../shared/file-utils.ts'
 import type { EditorFilePayload } from '../../shared/types.ts'
+import { t } from '../i18n/index.ts'
 import { Icon } from './Icons.tsx'
 import { MarkdownPreview } from './MarkdownPreview.tsx'
 
@@ -107,11 +108,11 @@ export function QuickEditor({
       <div class="editor-header">
         <div class="editor-title-wrap">
           <div class="editor-title">
-            <span class="pill">{file.side === 'remote' ? 'Remoto' : 'Local'}</span>
+            <span class="pill">{file.side === 'remote' ? t('common.remote') : t('common.local')}</span>
             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {file.name}
             </span>
-            {dirty && <span class="dirty-dot" title="Alterações não salvas" />}
+            {dirty && <span class="dirty-dot" title={t('editor.unsavedTitle')} />}
           </div>
           <div class="editor-path" title={file.path}>
             {file.path}
@@ -123,37 +124,37 @@ export function QuickEditor({
             <button
               class={`btn xs ${mdMode === 'preview' ? 'primary' : ''}`}
               onClick={() => setMdMode((m) => (m === 'edit' ? 'preview' : 'edit'))}
-              title="Alternar entre edição e preview Markdown"
+              title={t('editor.togglePreview')}
             >
-              {mdMode === 'preview' ? 'Editar' : 'Preview'}
+              {mdMode === 'preview' ? t('editor.edit') : t('editor.preview')}
             </button>
           )}
           <button
             class={`icon-btn ${wrap ? 'active' : ''}`}
-            title="Quebra de linha"
+            title={t('editor.wrapTitle')}
             onClick={() => setWrap((w) => !w)}
           >
             <Icon name="wrap" size={14} />
           </button>
           <button
             class={`icon-btn ${showFind ? 'active' : ''}`}
-            title="Buscar no arquivo (⌘F)"
+            title={t('editor.findTitle')}
             onClick={() => setShowFind((v) => !v)}
           >
             <Icon name="search" size={14} />
           </button>
-          <button class="icon-btn" title="Recarregar do disco" onClick={() => void onReload()}>
+          <button class="icon-btn" title={t('editor.reloadTitle')} onClick={() => void onReload()}>
             <Icon name="refresh" size={14} />
           </button>
           <button
             class="btn primary xs"
             disabled={saving || !dirty}
             onClick={() => void handleSave()}
-            title="Salvar alterações (⌘S)"
+            title={t('editor.saveTitle')}
           >
-            <Icon name="save" size={12} /> {saving ? 'Salvando...' : 'Salvar'}
+            <Icon name="save" size={12} /> {saving ? t('editor.saving') : t('editor.save')}
           </button>
-          <button class="icon-btn" title="Fechar editor" onClick={handleClose}>
+          <button class="icon-btn" title={t('editor.closeTitle')} onClick={handleClose}>
             <Icon name="close" size={14} />
           </button>
         </div>
@@ -161,16 +162,16 @@ export function QuickEditor({
 
       {confirmDiscard && (
         <div class="banner-error" style={{ margin: '0', borderRadius: 0 }}>
-          <span>Existem alterações não salvas em {file.name}. Deseja descartar?</span>
+          <span>{t('editor.discardConfirm', { name: file.name })}</span>
           <div style={{ display: 'flex', gap: '4px', flexShrink: 0 }}>
             <button class="btn xs primary" onClick={() => void handleSave().then(() => setConfirmDiscard(false))}>
-              Salvar
+              {t('editor.save')}
             </button>
             <button class="btn xs danger" onClick={onClose}>
-              Descartar
+              {t('editor.discard')}
             </button>
             <button class="btn xs" onClick={() => setConfirmDiscard(false)}>
-              Cancelar
+              {t('common.cancel')}
             </button>
           </div>
         </div>
@@ -178,7 +179,7 @@ export function QuickEditor({
 
       {saveError && (
         <div class="banner-error" style={{ margin: '0', borderRadius: 0 }}>
-          <span>Erro ao salvar: {saveError}</span>
+          <span>{t('editor.saveError', { error: saveError })}</span>
           <button class="icon-btn" onClick={() => setSaveError(null)}>
             <Icon name="close" size={12} />
           </button>
@@ -190,7 +191,7 @@ export function QuickEditor({
           <input
             class="search-input"
             style={{ height: '24px', paddingLeft: '8px' }}
-            placeholder="Buscar texto..."
+            placeholder={t('editor.findPlaceholder')}
             value={findQuery}
             autoFocus
             onInput={(e) => setFindQuery((e.target as HTMLInputElement).value)}
@@ -199,7 +200,7 @@ export function QuickEditor({
             }}
           />
           <button class="btn xs" onClick={handleFindNext}>
-            Próximo
+            {t('editor.next')}
           </button>
           <button class="icon-btn" onClick={() => setShowFind(false)}>
             <Icon name="close" size={12} />
@@ -236,9 +237,9 @@ export function QuickEditor({
 
       <div class="editor-footer">
         <span>
-          {lineCount} linha(s) · {formatBytes(new Blob([content]).size)} · UTF-8
+          {t('editor.lineCount', { count: lineCount })} · {formatBytes(new Blob([content]).size)} · UTF-8
         </span>
-        <span>{dirty ? 'Modificado (⌘S para salvar)' : 'Salvo'}</span>
+        <span>{dirty ? t('editor.modified') : t('editor.savedState')}</span>
       </div>
     </div>
   )

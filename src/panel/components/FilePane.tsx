@@ -13,6 +13,7 @@ import type {
   Side,
   TransferDirection
 } from '../../shared/types.ts'
+import { t } from '../i18n/index.ts'
 import { Icon } from './Icons.tsx'
 
 type SortField = 'name' | 'size' | 'mtime'
@@ -260,13 +261,13 @@ export function FilePane(props: FilePaneProps) {
       if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
       setDragOver(true)
       setDragHint(
-        props.side === 'remote' ? `Solte para enviar para ${props.title}` : 'Solte para baixar para Local'
+        props.side === 'remote' ? t('drop.sendTo', { target: props.title }) : t('drop.downloadLocal')
       )
     } else if (props.side === 'remote' && props.onDropExternalFiles && types.includes('Files')) {
       e.preventDefault()
       if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
       setDragOver(true)
-      setDragHint(`Solte arquivos do Finder para enviar para ${props.title}`)
+      setDragHint(t('drop.finderTo', { target: props.title }))
     }
   }
 
@@ -323,11 +324,11 @@ export function FilePane(props: FilePaneProps) {
     const transferText =
       props.transferDirection === 'remote-to-remote'
         ? props.narrow
-          ? 'Enviar'
-          : `Enviar → ${props.otherPaneTitle || 'Remoto'}`
+          ? t('pane.send')
+          : t('pane.sendToShort', { target: props.otherPaneTitle || t('common.remote') })
         : props.transferDirection === 'download'
-          ? 'Baixar'
-          : 'Enviar'
+          ? t('pane.download')
+          : t('pane.send')
 
     return (
       <div class="pane-subbar">
@@ -336,8 +337,8 @@ export function FilePane(props: FilePaneProps) {
             class={`pane-endpoint-btn ${endpointMenuOpen ? 'open' : ''}`}
             title={
               isLocal
-                ? 'Clique para trocar este painel por outro servidor remoto (Remoto × Remoto)'
-                : `${props.title} — clique para trocar servidor ou alternar para Local`
+                ? t('pane.swapToRemoteTitle')
+                : t('pane.switchServerTitle', { title: props.title })
             }
             onClick={() => setEndpointMenuOpen((v) => !v)}
           >
@@ -345,7 +346,7 @@ export function FilePane(props: FilePaneProps) {
               <span class={`status-dot sm ${dotClass(currentRemoteState)}`} />
             )}
             <span class="pane-endpoint-text">
-              {isLocal ? 'Local' : currentHostId ? `Remoto · ${props.title}` : 'Remoto · Selecionar'}
+              {isLocal ? t('common.local') : currentHostId ? t('pane.remoteWith', { title: props.title }) : t('pane.remoteSelect')}
             </span>
             <span class="pane-endpoint-chevron">
               <Icon name="chevron-down" size={11} />
@@ -354,7 +355,7 @@ export function FilePane(props: FilePaneProps) {
 
           {endpointMenuOpen && (
             <div class="pane-endpoint-menu" role="menu">
-              <div class="pane-endpoint-menu-section">Origem deste painel</div>
+              <div class="pane-endpoint-menu-section">{t('pane.originSection')}</div>
               <button
                 class={`pane-endpoint-option ${isLocal ? 'selected' : ''}`}
                 onClick={() => {
@@ -364,7 +365,7 @@ export function FilePane(props: FilePaneProps) {
               >
                 <span class="pane-endpoint-option-left">
                   <Icon name="folder" size={12} />
-                  <span>Este computador (Local)</span>
+                  <span>{t('pane.thisComputer')}</span>
                 </span>
                 {isLocal && <Icon name="check" size={12} />}
               </button>
@@ -372,7 +373,7 @@ export function FilePane(props: FilePaneProps) {
               {sortedMenuHosts.connected.length > 0 && (
                 <>
                   <div class="ctx-sep" />
-                  <div class="pane-endpoint-menu-section">Sessões SFTP ativas</div>
+                  <div class="pane-endpoint-menu-section">{t('pane.activeSessions')}</div>
                   {sortedMenuHosts.connected.map((h) => {
                     const st = getRealState(h.id, props.hostStates)
                     const active = currentHostId === h.id
@@ -400,7 +401,7 @@ export function FilePane(props: FilePaneProps) {
               {sortedMenuHosts.others.length > 0 && (
                 <>
                   <div class="ctx-sep" />
-                  <div class="pane-endpoint-menu-section">Servidores disponíveis</div>
+                  <div class="pane-endpoint-menu-section">{t('pane.availableServers')}</div>
                   {sortedMenuHosts.others.map((h) => {
                     const st = getRealState(h.id, props.hostStates)
                     const active = currentHostId === h.id
@@ -437,7 +438,7 @@ export function FilePane(props: FilePaneProps) {
               >
                 <span class="pane-endpoint-option-left">
                   <Icon name="server" size={12} />
-                  <span>Gerenciar conexões / Nova...</span>
+                  <span>{t('pane.manageOrNew')}</span>
                 </span>
               </button>
             </div>
@@ -466,15 +467,15 @@ export function FilePane(props: FilePaneProps) {
           <Icon name={isConnecting ? 'refresh' : 'plug'} size={26} />
           <h3>
             {isConnecting
-              ? `Conectando a ${props.title}...`
+              ? t('pane.connectingTo', { title: props.title })
               : currentHostId
-                ? `${props.title} desconectado`
-                : 'Nenhum host remoto selecionado'}
+                ? t('pane.disconnected', { title: props.title })
+                : t('pane.noHostSelected')}
           </h3>
           <p>
             {props.error ||
               props.disconnectedAction?.hint ||
-              'Clique no título acima para escolher um servidor ou abra o Gerenciador de Conexões.'}
+              t('pane.pickServerHint')}
           </p>
           {!isConnecting && props.disconnectedAction && (
             <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'center' }}>
@@ -508,14 +509,14 @@ export function FilePane(props: FilePaneProps) {
           <div class="path-toolbar-icons-left">
             <button
               class={`icon-btn ${props.showHidden ? 'active' : ''}`}
-              title={props.showHidden ? 'Ocultar dotfiles' : 'Mostrar arquivos ocultos'}
+              title={props.showHidden ? t('pane.hideDotfiles') : t('pane.showHidden')}
               onClick={props.onToggleHidden}
             >
               <Icon name={props.showHidden ? 'eye' : 'eye-off'} size={13} />
             </button>
             <button
               class="icon-btn"
-              title="Subir um nível (..)"
+              title={t('pane.upLevel')}
               disabled={!props.path || props.path === '/'}
               onClick={() => props.onNavigate(parentPath, { kind: 'up' })}
             >
@@ -523,7 +524,7 @@ export function FilePane(props: FilePaneProps) {
             </button>
             <button
               class="icon-btn"
-              title="Diretório inicial (Home)"
+              title={t('pane.homeDir')}
               onClick={() => props.onNavigate(props.homePath || '.')}
             >
               <Icon name="home" size={13} />
@@ -532,7 +533,7 @@ export function FilePane(props: FilePaneProps) {
             <div style={{ position: 'relative' }}>
               <button
                 class={`icon-btn ${isBookmarked ? 'active' : ''}`}
-                title="Favoritos de diretório"
+                title={t('pane.bookmarksTitle')}
                 onClick={() => setShowBookmarks((v) => !v)}
               >
                 <Icon name="star" size={13} color={isBookmarked ? '#eab308' : undefined} />
@@ -548,7 +549,7 @@ export function FilePane(props: FilePaneProps) {
                   >
                     <span class="ctx-item-left">
                       <Icon name="star" size={12} />
-                      {isBookmarked ? 'Remover pasta atual' : 'Favoritar pasta atual'}
+                      {isBookmarked ? t('pane.unbookmark') : t('pane.bookmark')}
                     </span>
                   </button>
                   {sideBookmarks.length > 0 && <div class="ctx-sep" />}
@@ -576,7 +577,7 @@ export function FilePane(props: FilePaneProps) {
           </div>
 
           {props.narrow && (
-            <button class="icon-btn" title="Atualizar lista" onClick={props.onRefresh}>
+            <button class="icon-btn" title={t('pane.refreshList')} onClick={props.onRefresh}>
               <Icon name="refresh" size={13} />
             </button>
           )}
@@ -585,7 +586,7 @@ export function FilePane(props: FilePaneProps) {
         <input
           class="path-input"
           value={pathDraft}
-          title={props.path || 'Pressione Enter para navegar'}
+          title={props.path || t('pane.enterToNavigate')}
           onInput={(e) => setPathDraft((e.target as HTMLInputElement).value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
@@ -596,7 +597,7 @@ export function FilePane(props: FilePaneProps) {
         />
 
         {!props.narrow && (
-          <button class="icon-btn" title="Atualizar lista" onClick={props.onRefresh}>
+          <button class="icon-btn" title={t('pane.refreshList')} onClick={props.onRefresh}>
             <Icon name="refresh" size={13} />
           </button>
         )}
@@ -611,26 +612,26 @@ export function FilePane(props: FilePaneProps) {
             class="search-input"
             placeholder={
               recursiveMode
-                ? 'Buscar em subpastas (mín. 2 letras)...'
+                ? t('pane.searchSubfolders')
                 : props.side === 'local'
-                  ? 'Buscar arquivos locais...'
-                  : 'Buscar arquivos remotos...'
+                  ? t('pane.searchLocal')
+                  : t('pane.searchRemote')
             }
             value={search}
             onInput={(e) => setSearch((e.target as HTMLInputElement).value)}
           />
           {search && (
-            <button class="search-clear" onClick={() => setSearch('')} title="Limpar filtro">
+            <button class="search-clear" onClick={() => setSearch('')} title={t('pane.clearFilter')}>
               ✕
             </button>
           )}
         </div>
         <button
           class={`btn xs ${recursiveMode ? 'primary' : ''}`}
-          title="Buscar recursivamente em todas as subpastas a partir deste diretório"
+          title={t('pane.recursiveSearchTitle')}
           onClick={() => setRecursiveMode((v) => !v)}
         >
-          Subpastas
+          {t('pane.subfoldersBtn')}
         </button>
       </div>
 
@@ -640,7 +641,7 @@ export function FilePane(props: FilePaneProps) {
         <div class="banner-error">
           <span>{props.error}</span>
           <button class="btn xs" onClick={props.onRefresh}>
-            Tentar
+            {t('pane.retry')}
           </button>
         </div>
       )}
@@ -649,12 +650,12 @@ export function FilePane(props: FilePaneProps) {
         <div class="file-list">
           {recursiveLoading && (
             <div class="empty-state">
-              <p>Buscando em subpastas...</p>
+              <p>{t('pane.searchingSubfolders')}</p>
             </div>
           )}
           {!recursiveLoading && recursiveResults.length === 0 && (
             <div class="empty-state">
-              <p>Nenhum arquivo encontrado em subpastas para "{search}".</p>
+              <p>{t('pane.noSubfolderResults', { q: search })}</p>
             </div>
           )}
           {!recursiveLoading &&
@@ -679,7 +680,7 @@ export function FilePane(props: FilePaneProps) {
             ))}
           {recursiveTruncated && (
             <div style={{ padding: '6px 10px', fontSize: '11px', color: 'var(--muted-fg)' }}>
-              Mostrando os primeiros resultados. Refine a busca para ver mais.
+              {t('pane.truncatedResults')}
             </div>
           )}
         </div>
@@ -687,13 +688,13 @@ export function FilePane(props: FilePaneProps) {
         <>
           <div class="file-table-head">
             <button class="sort-col" onClick={() => toggleSort('name')}>
-              Nome {sortField === 'name' ? (sortDir === 'asc' ? '▲' : '▼') : ''}
+              {t('col.name')} {sortField === 'name' ? (sortDir === 'asc' ? '▲' : '▼') : ''}
             </button>
             <button class="sort-col right" onClick={() => toggleSort('size')}>
-              Tam. {sortField === 'size' ? (sortDir === 'asc' ? '▲' : '▼') : ''}
+              {t('col.size')} {sortField === 'size' ? (sortDir === 'asc' ? '▲' : '▼') : ''}
             </button>
             <button class="sort-col right col-mtime" onClick={() => toggleSort('mtime')}>
-              Modificado {sortField === 'mtime' ? (sortDir === 'asc' ? '▲' : '▼') : ''}
+              {t('col.modified')} {sortField === 'mtime' ? (sortDir === 'asc' ? '▲' : '▼') : ''}
             </button>
           </div>
 
@@ -702,7 +703,7 @@ export function FilePane(props: FilePaneProps) {
               <div
                 class="file-row"
                 onDblClick={() => props.onNavigate(parentPath, { kind: 'up' })}
-                title="Voltar para diretório pai"
+                title={t('pane.parentDirTitle')}
               >
                 <div class="file-name-cell">
                   <Icon name="folder" size={14} />
@@ -715,13 +716,13 @@ export function FilePane(props: FilePaneProps) {
 
             {props.loading && filteredEntries.length === 0 && (
               <div class="empty-state">
-                <p>Carregando diretório...</p>
+                <p>{t('pane.loadingDir')}</p>
               </div>
             )}
 
             {!props.loading && filteredEntries.length === 0 && (
               <div class="empty-state">
-                <p>{search ? `Nenhum item encontrado para "${search}".` : 'Pasta vazia.'}</p>
+                <p>{search ? t('pane.noResults', { q: search }) : t('pane.emptyFolder')}</p>
               </div>
             )}
 
@@ -753,11 +754,13 @@ export function FilePane(props: FilePaneProps) {
 
       <div class="pane-footer">
         <span>
-          {filteredEntries.length} item(ns)
-          {selectedEntries.length > 0 ? ` · ${selectedEntries.length} sel.` : ''}
+          {t('pane.itemsCount', { count: filteredEntries.length })}
+          {selectedEntries.length > 0
+            ? ` · ${t('pane.selectedCount', { count: selectedEntries.length })}`
+            : ''}
         </span>
         <span class="pane-footer-hint" style={{ opacity: 0.75 }}>
-          Clique direito p/ opções
+          {t('pane.rightClickHint')}
         </span>
       </div>
     </div>

@@ -1,4 +1,5 @@
 import { useState } from 'preact/hooks'
+import { t } from '../i18n/index.ts'
 import { formatBytes, formatTimestamp } from '../../shared/file-utils.ts'
 import type {
   ArchiveFormat,
@@ -63,11 +64,11 @@ export function HostModal({
   const submit = async (e: Event) => {
     e.preventDefault()
     if (authMethod !== 'openssh' && !hostname.trim()) {
-      setError('Informe o endereço IP ou hostname do servidor.')
+      setError(t('host.errHostname'))
       return
     }
     if (authMethod === 'openssh' && !sshAlias.trim() && !hostname.trim()) {
-      setError('Informe o alias SSH (do ~/.ssh/config) ou o hostname.')
+      setError(t('host.errAlias'))
       return
     }
     setBusy(true)
@@ -98,35 +99,34 @@ export function HostModal({
   return (
     <div class="modal-backdrop" onClick={onClose}>
       <form class="modal-card" onClick={(e) => e.stopPropagation()} onSubmit={(e) => void submit(e)}>
-        <h3>{isOrcaEnvBinding ? `Vincular SSH — ${initial?.name}` : initial?.id ? 'Editar conexão SSH' : 'Nova conexão SSH / SFTP'}</h3>
+        <h3>{isOrcaEnvBinding ? t('host.linkTitle', { name: initial?.name || '' }) : initial?.id ? t('host.editTitle') : t('host.newTitle')}</h3>
         {isOrcaEnvBinding && (
           <p class="modal-desc">
-            Este Servidor Orca Remoto já foi detectado pela VPN ({initial?.hostname || 'endpoint'}).
-            Informe como abrir o SFTP uma única vez; o vínculo ficará salvo com segurança.
+            {t('host.orcaBindingDesc', { endpoint: initial?.hostname || 'endpoint' })}
           </p>
         )}
 
         <div class="field">
-          <label>Nome exibido</label>
-          <input value={name} placeholder="Ex.: Servidor Produção" onInput={(e) => setName((e.target as HTMLInputElement).value)} />
+          <label>{t('host.displayName')}</label>
+          <input value={name} placeholder={t('host.namePlaceholder')} onInput={(e) => setName((e.target as HTMLInputElement).value)} />
         </div>
 
         <div class="field">
-          <label>Autenticação</label>
+          <label>{t('host.auth')}</label>
           <select value={authMethod} onChange={(e) => setAuthMethod((e.target as HTMLSelectElement).value as AuthMethod)}>
-            <option value="openssh">OpenSSH / ~/.ssh/config (herda ProxyJump e chaves)</option>
-            <option value="agent">SSH Agent (chaves carregadas no macOS/Linux)</option>
-            <option value="key">Arquivo de chave privada (.pem / id_ed25519)</option>
-            <option value="password">Usuário e senha (salva no Keychain da Orca)</option>
+            <option value="openssh">{t('host.authOpenssh')}</option>
+            <option value="agent">{t('host.authAgent')}</option>
+            <option value="key">{t('host.authKey')}</option>
+            <option value="password">{t('host.authPassword')}</option>
           </select>
         </div>
 
         {authMethod === 'openssh' ? (
           <div class="field">
-            <label>Alias do ~/.ssh/config ou user@host</label>
+            <label>{t('host.aliasLabel')}</label>
             <input
               value={sshAlias}
-              placeholder="Ex.: prod-server ou user@192.0.2.10"
+              placeholder={t('host.aliasPlaceholder')}
               onInput={(e) => setSshAlias((e.target as HTMLInputElement).value)}
             />
           </div>
@@ -134,7 +134,7 @@ export function HostModal({
           <>
             <div class="field-row">
               <div class="field">
-                <label>Host / IP (inclusive IP VPN)</label>
+                <label>{t('host.hostLabel')}</label>
                 <input
                   value={hostname}
                   placeholder="100.x.y.z ou dominio.com"
@@ -142,13 +142,13 @@ export function HostModal({
                 />
               </div>
               <div class="field">
-                <label>Porta</label>
+                <label>{t('host.port')}</label>
                 <input value={port} type="number" onInput={(e) => setPort((e.target as HTMLInputElement).value)} />
               </div>
             </div>
 
             <div class="field">
-              <label>Usuário</label>
+              <label>{t('host.username')}</label>
               <input value={username} placeholder="root" onInput={(e) => setUsername((e.target as HTMLInputElement).value)} />
             </div>
           </>
@@ -157,7 +157,7 @@ export function HostModal({
         {authMethod === 'key' && (
           <>
             <div class="field">
-              <label>Caminho da chave privada</label>
+              <label>{t('host.keyPath')}</label>
               <input
                 value={identityFile}
                 placeholder="~/.ssh/id_ed25519"
@@ -165,11 +165,11 @@ export function HostModal({
               />
             </div>
             <div class="field">
-              <label>Passphrase da chave (opcional)</label>
+              <label>{t('host.passphrase')}</label>
               <input
                 type="password"
                 value={secret}
-                placeholder={initial?.hasSecret ? '•••••••• (mantém atual se vazio)' : 'Opcional'}
+                placeholder={initial?.hasSecret ? t('host.keepCurrent') : t('host.optional')}
                 onInput={(e) => setSecret((e.target as HTMLInputElement).value)}
               />
             </div>
@@ -178,18 +178,18 @@ export function HostModal({
 
         {authMethod === 'password' && (
           <div class="field">
-            <label>Senha SSH (salva criptografada no keyring)</label>
+            <label>{t('host.passwordLabel')}</label>
             <input
               type="password"
               value={secret}
-              placeholder={initial?.hasSecret ? '•••••••• (mantém atual se vazio)' : 'Digite a senha'}
+              placeholder={initial?.hasSecret ? t('host.keepCurrent') : t('host.enterPassword')}
               onInput={(e) => setSecret((e.target as HTMLInputElement).value)}
             />
           </div>
         )}
 
         <div class="field">
-          <label>Diretório remoto inicial (opcional)</label>
+          <label>{t('host.remoteDir')}</label>
           <input
             value={defaultRemotePath}
             placeholder="/root ou /var/www"
@@ -208,14 +208,14 @@ export function HostModal({
               disabled={busy}
               onClick={() => void onDelete(initial.id!).then(onClose)}
             >
-              Excluir
+              {t('host.delete')}
             </button>
           )}
           <button type="button" class="btn ghost" onClick={onClose}>
-            Cancelar
+            {t('common.cancel')}
           </button>
           <button type="submit" class="btn primary" disabled={busy}>
-            {busy ? 'Salvando...' : 'Salvar e conectar'}
+            {busy ? t('host.saving') : t('host.saveAndConnect')}
           </button>
         </div>
       </form>
@@ -249,7 +249,7 @@ export function PromptModal({
   const submit = async (e: Event) => {
     e.preventDefault()
     if (!value.trim()) {
-      setError('Preencha o campo antes de continuar.')
+      setError(t('modal.errRequired'))
       return
     }
     setBusy(true)
@@ -281,10 +281,10 @@ export function PromptModal({
         {error && <div style={{ color: 'var(--danger)', fontSize: '11.5px' }}>{error}</div>}
         <div class="modal-actions">
           <button type="button" class="btn ghost" onClick={onClose}>
-            Cancelar
+            {t('common.cancel')}
           </button>
           <button type="submit" class="btn primary" disabled={busy}>
-            {busy ? 'Processando...' : confirmLabel}
+            {busy ? t('modal.processing') : confirmLabel}
           </button>
         </div>
       </form>
@@ -314,7 +314,7 @@ export function CompressModal({
   const submit = async (e: Event) => {
     e.preventDefault()
     if (!archiveName.trim()) {
-      setError('Informe o nome do arquivo compactado.')
+      setError(t('compress.errName'))
       return
     }
     setBusy(true)
@@ -332,15 +332,17 @@ export function CompressModal({
   return (
     <div class="modal-backdrop" onClick={onClose}>
       <form class="modal-card" onClick={(e) => e.stopPropagation()} onSubmit={(e) => void submit(e)}>
-        <h3>Compactar {side === 'remote' ? 'no servidor remoto' : 'localmente'}</h3>
+        <h3>{side === 'remote' ? t('compress.titleRemote') : t('compress.titleLocal')}</h3>
         <p class="modal-desc">
           {entries.length === 1
-            ? `Item selecionado: ${entries[0].name}`
-            : `${entries.length} itens selecionados serão compactados diretamente ${side === 'remote' ? 'no servidor' : 'na pasta atual'}.`}
+            ? t('compress.selectedItem', { name: entries[0].name })
+            : side === 'remote'
+              ? t('compress.multiRemote', { count: entries.length })
+              : t('compress.multiLocal', { count: entries.length })}
         </p>
 
         <div class="field">
-          <label>Formato</label>
+          <label>{t('compress.format')}</label>
           <select value={format} onChange={(e) => setFormat((e.target as HTMLSelectElement).value as ArchiveFormat)}>
             <option value="zip">ZIP (.zip)</option>
             <option value="tar.gz">TAR GZIP (.tar.gz)</option>
@@ -348,7 +350,7 @@ export function CompressModal({
         </div>
 
         <div class="field">
-          <label>Nome do arquivo de saída</label>
+          <label>{t('compress.outputName')}</label>
           <input
             value={archiveName}
             autoFocus
@@ -363,7 +365,7 @@ export function CompressModal({
             Cancelar
           </button>
           <button type="submit" class="btn primary" disabled={busy}>
-            {busy ? 'Compactando...' : `Compactar (.${format})`}
+            {busy ? t('compress.compressing') : t('compress.confirm', { format })}
           </button>
         </div>
       </form>
@@ -401,19 +403,21 @@ export function ConfirmDeleteModal({
   return (
     <div class="modal-backdrop" onClick={onClose}>
       <div class="modal-card" onClick={(e) => e.stopPropagation()}>
-        <h3>Confirmar exclusão ({side === 'remote' ? 'Remoto' : 'Local'})</h3>
+        <h3>{t('delete.title', { side: side === 'remote' ? t('common.remote') : t('common.local') })}</h3>
         <p class="modal-desc">
           {entries.length === 1
-            ? `Tem certeza que deseja excluir permanentemente "${entries[0].name}"${entries[0].isDirectory ? ' e todo o seu conteúdo' : ''}?`
-            : `Tem certeza que deseja excluir permanentemente ${entries.length} itens selecionados (incluindo conteúdo de pastas)?`}
+            ? entries[0].isDirectory
+              ? t('delete.confirmSingleDir', { name: entries[0].name })
+              : t('delete.confirmSingle', { name: entries[0].name })
+            : t('delete.confirmMulti', { count: entries.length })}
         </p>
         {error && <div style={{ color: 'var(--danger)', fontSize: '11.5px' }}>{error}</div>}
         <div class="modal-actions">
           <button class="btn ghost" onClick={onClose}>
-            Cancelar
+            {t('common.cancel')}
           </button>
           <button class="btn danger" disabled={busy} onClick={() => void handleConfirm()}>
-            {busy ? 'Excluindo...' : 'Excluir permanentemente'}
+            {busy ? t('delete.deleting') : t('delete.confirmPermanent')}
           </button>
         </div>
       </div>
@@ -454,12 +458,18 @@ export function ConflictModal({
   const [error, setError] = useState<string | null>(null)
   const destTitle =
     direction === 'upload'
-      ? targetLabel || 'servidor remoto'
+      ? targetLabel || t('conflict.remoteServer')
       : direction === 'download'
-        ? 'diretório local'
-        : targetLabel || 'servidor de destino'
-  const srcTag = sourceLabel || (direction === 'upload' ? 'Local' : 'Remoto')
-  const dstTag = targetLabel || (direction === 'upload' ? 'Remoto' : direction === 'download' ? 'Local' : 'Destino')
+        ? t('conflict.localDir')
+        : targetLabel || t('conflict.destServer')
+  const srcTag = sourceLabel || (direction === 'upload' ? t('common.local') : t('common.remote'))
+  const dstTag =
+    targetLabel ||
+    (direction === 'upload'
+      ? t('common.remote')
+      : direction === 'download'
+        ? t('common.local')
+        : t('conflict.dest'))
   const nonConflictingCount = Math.max(0, totalCount - conflicts.length)
 
   const runAction = async (fn: () => Promise<void>) => {
@@ -508,12 +518,14 @@ export function ConflictModal({
       >
         <div class="conflict-modal-head">
           <h3>
-            Conflito em <span class="conflict-dest-name">{destTitle}</span>
+            {t('conflict.titlePrefix')}
+            <span class="conflict-dest-name">{destTitle}</span>
+            {t('conflict.titleSuffix')}
           </h3>
           <p class="modal-desc">
             {single
-              ? `"${single.name}" já existe no destino. Compare as versões ou escolha uma ação abaixo.`
-              : `${conflicts.length} itens já existem no destino (${dstTag}). Escolha como prosseguir.`}
+              ? t('conflict.singleDesc', { name: single.name })
+              : t('conflict.multiDesc', { count: conflicts.length, dst: dstTag })}
           </p>
         </div>
 
@@ -530,17 +542,17 @@ export function ConflictModal({
                     onClick={() => void toggleDiff(c)}
                   >
                     {diffLoading === c.sourcePath
-                      ? 'Comparando...'
+                      ? t('conflict.comparing')
                       : openDiffPath === c.sourcePath
-                        ? 'Ocultar Diff'
-                        : 'Ver Diff'}
+                        ? t('conflict.hideDiff')
+                        : t('conflict.viewDiff')}
                   </button>
                 )}
               </div>
 
               <div class="conflict-rows">
                 <div class="conflict-side-row">
-                  <span class="conflict-role">Origem</span>
+                  <span class="conflict-role">{t('conflict.source')}</span>
                   <div class="conflict-side-detail">
                     <div class="conflict-side-line">
                       <span class="conflict-host-name">{srcTag}</span>
@@ -548,14 +560,14 @@ export function ConflictModal({
                       <span class="conflict-side-path" title={c.sourcePath}>{c.sourcePath}</span>
                     </div>
                     <div class="conflict-side-stats">
-                      {c.isDirectory ? 'Pasta' : formatBytes(c.sourceSize)}
+                      {c.isDirectory ? t('common.folder') : formatBytes(c.sourceSize)}
                       {c.sourceMtimeMs ? ` · ${formatTimestamp(c.sourceMtimeMs)}` : ''}
                     </div>
                   </div>
                 </div>
 
                 <div class="conflict-side-row target">
-                  <span class="conflict-role target">Destino</span>
+                  <span class="conflict-role target">{t('conflict.target')}</span>
                   <div class="conflict-side-detail">
                     <div class="conflict-side-line">
                       <span class="conflict-host-name target">{dstTag}</span>
@@ -563,7 +575,7 @@ export function ConflictModal({
                       <span class="conflict-side-path" title={c.targetPath}>{c.targetPath}</span>
                     </div>
                     <div class="conflict-side-stats">
-                      {c.targetIsDirectory ? 'Pasta' : formatBytes(c.targetSize)}
+                      {c.targetIsDirectory ? t('common.folder') : formatBytes(c.targetSize)}
                       {c.targetMtimeMs ? ` · ${formatTimestamp(c.targetMtimeMs)}` : ''}
                     </div>
                   </div>
@@ -577,31 +589,39 @@ export function ConflictModal({
           <div class="diff-box">
             <div class="diff-header">
               <span class="diff-hosts-legend">
-                <span class="diff-host-label target">− {dstTag} (atual)</span>
+                <span class="diff-host-label target">{t('conflict.legendTarget', { dst: dstTag })}</span>
                 <span class="conflict-sep">→</span>
-                <span class="diff-host-label source">+ {srcTag} (novo)</span>
+                <span class="diff-host-label source">{t('conflict.legendSource', { src: srcTag })}</span>
               </span>
               {!activeDiff.binary && !activeDiff.tooLarge && activeDiff.lines.length > 0 && (
                 <span>
                   <span class="diff-stat-add">+{activeDiff.added}</span>{' '}
                   <span class="diff-stat-rem">-{activeDiff.removed}</span>
-                  {activeDiff.truncated ? ' (truncado)' : ''}
+                  {activeDiff.truncated ? t('conflict.truncated') : ''}
                 </span>
               )}
             </div>
             {activeDiff.binary ? (
               <div class="diff-empty">
-                Arquivo binário — {srcTag}: {formatBytes(activeDiff.sourceSize)} · {dstTag}:{' '}
-                {formatBytes(activeDiff.targetSize)}
+                {t('conflict.binaryFile', {
+                  src: srcTag,
+                  sourceSize: formatBytes(activeDiff.sourceSize),
+                  dst: dstTag,
+                  targetSize: formatBytes(activeDiff.targetSize)
+                })}
               </div>
             ) : activeDiff.tooLarge ? (
               <div class="diff-empty">
-                Arquivo maior que 256 KB para diff rápido — {srcTag}: {formatBytes(activeDiff.sourceSize)} ·{' '}
-                {dstTag}: {formatBytes(activeDiff.targetSize)}
+                {t('conflict.tooLarge', {
+                  src: srcTag,
+                  sourceSize: formatBytes(activeDiff.sourceSize),
+                  dst: dstTag,
+                  targetSize: formatBytes(activeDiff.targetSize)
+                })}
               </div>
             ) : activeDiff.lines.length === 0 ? (
               <div class="diff-empty">
-                Os arquivos em {srcTag} e {dstTag} têm conteúdo idêntico.
+                {t('conflict.identical', { src: srcTag, dst: dstTag })}
               </div>
             ) : (
               <div class="diff-lines">
@@ -620,7 +640,7 @@ export function ConflictModal({
 
         {single && (
           <div class="field">
-            <label>Salvar com outro nome (mantém ambos)</label>
+            <label>{t('conflict.saveAsLabel')}</label>
             <input
               value={customName}
               onInput={(e) => setCustomName((e.target as HTMLInputElement).value)}
@@ -634,27 +654,27 @@ export function ConflictModal({
             checked={backupBak}
             onChange={(e) => setBackupBak((e.target as HTMLInputElement).checked)}
           />
-          <span>Criar backup (.bak) em {dstTag} antes de substituir</span>
+          <span>{t('conflict.backupCheckbox', { dst: dstTag })}</span>
         </label>
 
         {error && <div style={{ color: 'var(--danger)', fontSize: '11.5px' }}>{error}</div>}
 
         <div class="modal-actions">
           <button class="btn ghost" style={{ marginRight: 'auto' }} disabled={busy} onClick={onClose}>
-            Cancelar
+            {t('common.cancel')}
           </button>
           {nonConflictingCount > 0 && (
             <button class="btn" disabled={busy} onClick={() => void runAction(onSkip)}>
-              Pular ({nonConflictingCount})
+              {t('conflict.skip', { count: nonConflictingCount })}
             </button>
           )}
           <button
             class="btn danger"
             disabled={busy}
-            title={`Substituir arquivo existente em ${dstTag}`}
+            title={t('conflict.overwriteTitle', { dst: dstTag })}
             onClick={() => void runAction(() => onOverwrite(backupBak))}
           >
-            {backupBak ? 'Substituir (.bak)' : 'Substituir'}
+            {backupBak ? t('conflict.overwriteBak') : t('conflict.overwrite')}
           </button>
           <button
             class="btn primary"
@@ -671,7 +691,7 @@ export function ConflictModal({
               })
             }
           >
-            {single ? 'Renomear' : 'Renomear todos'}
+            {single ? t('conflict.rename') : t('conflict.renameAll')}
           </button>
         </div>
       </div>

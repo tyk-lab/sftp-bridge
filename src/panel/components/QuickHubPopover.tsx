@@ -9,6 +9,8 @@ import type {
   PaneEndpoint,
   TransferSnapshot
 } from '../../shared/types.ts'
+import { getLocale, LOCALES, LOCALE_LABELS, setLocale, t } from '../i18n/index.ts'
+import { useLocale } from '../i18n/hooks.ts'
 import { Icon } from './Icons.tsx'
 
 export interface QuickHubPopoverProps {
@@ -47,14 +49,15 @@ function dotClass(state: HostConnectionState): string {
 }
 
 function stateText(state: HostConnectionState): string {
-  if (state === 'connected') return 'Conectado'
-  if (state === 'connecting') return 'Reconectando...'
-  if (state === 'error') return 'Erro'
-  return 'Desconectado'
+  if (state === 'connected') return t('state.connected')
+  if (state === 'connecting') return t('state.reconnecting')
+  if (state === 'error') return t('state.connError')
+  return t('state.disconnected')
 }
 
 export function QuickHubPopover(props: QuickHubPopoverProps) {
   const ref = useRef<HTMLDivElement>(null)
+  const locale = useLocale()
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
@@ -84,12 +87,14 @@ export function QuickHubPopover(props: QuickHubPopoverProps) {
   }, [hosts])
 
   const leftName =
-    leftEndpoint.kind === 'local' ? 'Local' : hostById.get(leftEndpoint.hostId)?.name || 'Remoto'
+    leftEndpoint.kind === 'local'
+      ? t('common.local')
+      : hostById.get(leftEndpoint.hostId)?.name || t('common.remote')
   const rightName = !rightEndpoint
-    ? 'Desconectado'
+    ? t('state.disconnected')
     : rightEndpoint.kind === 'local'
-      ? 'Local'
-      : hostById.get(rightEndpoint.hostId)?.name || 'Remoto'
+      ? t('common.local')
+      : hostById.get(rightEndpoint.hostId)?.name || t('common.remote')
 
   // Deduplicate hosts preferring in-use or connected, hiding duplicate orca-ssh wrappers
   const uniqueHosts = useMemo(() => {
@@ -135,7 +140,7 @@ export function QuickHubPopover(props: QuickHubPopoverProps) {
   }, [uniqueHosts, hostStates, leftEndpoint, rightEndpoint])
 
   return (
-    <div ref={ref} class="hub-popover" role="dialog" aria-label="Central SFTP Bridge">
+    <div ref={ref} class="hub-popover" role="dialog" aria-label={t('hub.ariaLabel')}>
       <div class="hub-header">
         <div class="hub-header-left">
           <span class={`status-dot ${dotClass(overallDot)}`} />
@@ -145,7 +150,7 @@ export function QuickHubPopover(props: QuickHubPopoverProps) {
           <span class="hub-subtitle" title={`${leftName} ⇄ ${rightName}`}>
             {leftName} ⇄ {rightName}
           </span>
-          <button class="icon-btn" onClick={props.onClose} title="Fechar (Esc)">
+          <button class="icon-btn" onClick={props.onClose} title={t('common.closeEsc')}>
             <Icon name="close" size={13} />
           </button>
         </div>
@@ -156,12 +161,12 @@ export function QuickHubPopover(props: QuickHubPopoverProps) {
         <div class="hub-section">
           <div class="hub-section-head">
             <span>
-              Transferências ·{' '}
+              {t('tab.transfers')} ·{' '}
               {activeTotal > 0
-                ? `${transfers.activeCount} ativa(s), ${transfers.queuedCount} fila`
+                ? t('hub.txActiveQueued', { active: transfers.activeCount, queued: transfers.queuedCount })
                 : transfers.pausedCount > 0
-                  ? `${transfers.pausedCount} pausada(s)`
-                  : `${transfers.completedCount} concluída(s)`}
+                  ? t('hub.txPaused', { count: transfers.pausedCount })
+                  : t('hub.txCompleted', { count: transfers.completedCount })}
             </span>
             <button
               class="hub-link-btn"
@@ -170,7 +175,7 @@ export function QuickHubPopover(props: QuickHubPopoverProps) {
                 props.onOpenFullTransfers()
               }}
             >
-              Ver fila
+              {t('hub.viewQueue')}
             </button>
           </div>
 
@@ -180,26 +185,26 @@ export function QuickHubPopover(props: QuickHubPopoverProps) {
               disabled={activeTotal === 0}
               onClick={() => props.onTransferAction('pauseAll')}
             >
-              <Icon name="pause" size={11} /> Pausar tudo
+              <Icon name="pause" size={11} /> {t('hub.pauseAll')}
             </button>
             <button
               class="btn xs"
               disabled={transfers.pausedCount === 0}
               onClick={() => props.onTransferAction('resumeAll')}
             >
-              <Icon name="play" size={11} /> Retomar
+              <Icon name="play" size={11} /> {t('tx.resume')}
             </button>
             <button
               class="btn xs ghost"
               disabled={transfers.completedCount === 0}
               onClick={() => props.onTransferAction('clearCompleted')}
             >
-              Limpar
+              {t('tx.clear')}
             </button>
           </div>
 
           {recentTransfers.length === 0 ? (
-            <div class="hub-empty">Nenhuma transferência ativa no momento.</div>
+            <div class="hub-empty">{t('hub.noTransfers')}</div>
           ) : (
             <div class="hub-tx-list">
               {recentTransfers.map((tx) => {
@@ -225,17 +230,17 @@ export function QuickHubPopover(props: QuickHubPopoverProps) {
                     </div>
                     <div class="hub-tx-actions">
                       {(tx.status === 'running' || tx.status === 'queued') && (
-                        <button class="icon-btn" title="Pausar" onClick={() => props.onTransferAction('pause', tx.id)}>
+                        <button class="icon-btn" title={t('tx.pause')} onClick={() => props.onTransferAction('pause', tx.id)}>
                           <Icon name="pause" size={11} />
                         </button>
                       )}
                       {(tx.status === 'paused' || tx.status === 'error') && (
-                        <button class="icon-btn" title="Retomar" onClick={() => props.onTransferAction('resume', tx.id)}>
+                        <button class="icon-btn" title={t('tx.resume')} onClick={() => props.onTransferAction('resume', tx.id)}>
                           <Icon name="play" size={11} />
                         </button>
                       )}
                       {(tx.status === 'running' || tx.status === 'queued' || tx.status === 'paused') && (
-                        <button class="icon-btn" title="Parar" onClick={() => props.onTransferAction('cancel', tx.id)}>
+                        <button class="icon-btn" title={t('tx.stop')} onClick={() => props.onTransferAction('cancel', tx.id)}>
                           <Icon name="stop" size={11} />
                         </button>
                       )}
@@ -250,7 +255,7 @@ export function QuickHubPopover(props: QuickHubPopoverProps) {
         {/* Section 2: Quick Actions */}
         <div class="hub-section">
           <div class="hub-section-head">
-            <span>Ações rápidas</span>
+            <span>{t('hub.quickActions')}</span>
           </div>
           <div class="hub-actions-grid">
             <button
@@ -258,7 +263,7 @@ export function QuickHubPopover(props: QuickHubPopoverProps) {
               onClick={props.onToggleSync}
             >
               <Icon name="link" size={13} />
-              <span>Sync Pastas: {props.syncBrowsing ? 'ON' : 'OFF'}</span>
+              <span>{props.syncBrowsing ? t('hub.syncOn') : t('hub.syncOff')}</span>
             </button>
             <button
               class="hub-action-item"
@@ -268,7 +273,7 @@ export function QuickHubPopover(props: QuickHubPopoverProps) {
               }}
             >
               <Icon name="crosshair" size={13} />
-              <span>Ir p/ Workspace</span>
+              <span>{t('hub.goWorkspace')}</span>
             </button>
             <button
               class="hub-action-item"
@@ -279,7 +284,7 @@ export function QuickHubPopover(props: QuickHubPopoverProps) {
               }}
             >
               <Icon name={props.layout === 'tabs' ? 'split' : 'tabs'} size={13} />
-              <span>{props.layout === 'tabs' ? 'Modo Dividido' : 'Modo Abas'}</span>
+              <span>{props.layout === 'tabs' ? t('hub.splitMode') : t('hub.tabsMode')}</span>
             </button>
             <button
               class="hub-action-item"
@@ -289,7 +294,20 @@ export function QuickHubPopover(props: QuickHubPopoverProps) {
               }}
             >
               <Icon name="plus" size={13} />
-              <span>Nova conexão</span>
+              <span>{t('conn.newConnection')}</span>
+            </button>
+            <button
+              class="hub-action-item"
+              title={t('hub.language')}
+              onClick={() => {
+                const idx = LOCALES.indexOf(getLocale())
+                setLocale(LOCALES[(idx + 1) % LOCALES.length])
+              }}
+            >
+              <Icon name="globe" size={13} />
+              <span>
+                {t('hub.language')}: {LOCALE_LABELS[locale]}
+              </span>
             </button>
           </div>
         </div>
@@ -297,7 +315,7 @@ export function QuickHubPopover(props: QuickHubPopoverProps) {
         {/* Section 3: Hosts with REAL live SFTP status + in-use indicator */}
         <div class="hub-section">
           <div class="hub-section-head">
-            <span>Conexões SFTP ({connectedStates.length} online)</span>
+            <span>{t('hub.sftpConnections', { count: connectedStates.length })}</span>
             <button
               class="hub-link-btn"
               onClick={() => {
@@ -305,7 +323,7 @@ export function QuickHubPopover(props: QuickHubPopoverProps) {
                 props.onOpenConnectionsManager()
               }}
             >
-              Gerenciar hosts...
+              {t('hub.manageHosts')}
             </button>
           </div>
           <div class="hub-host-list">
@@ -327,8 +345,8 @@ export function QuickHubPopover(props: QuickHubPopoverProps) {
                   >
                     <span class={`status-dot ${dotClass(st)}`} />
                     <span class="hub-host-name">{h.name}</span>
-                    {inLeft && <span class="pill running">Esq</span>}
-                    {inRight && <span class="pill running">Dir</span>}
+                    {inLeft && <span class="pill running">{t('side.leftShort')}</span>}
+                    {inRight && <span class="pill running">{t('side.rightShort')}</span>}
                   </button>
 
                   <div class="hub-host-right-actions">
@@ -337,14 +355,14 @@ export function QuickHubPopover(props: QuickHubPopoverProps) {
                       <>
                         <button
                           class="icon-btn"
-                          title="Reconectar"
+                          title={t('hub.reconnect')}
                           onClick={() => props.onConnectHost(h.id, true)}
                         >
                           <Icon name="refresh" size={11} />
                         </button>
                         <button
                           class="icon-btn"
-                          title="Desconectar"
+                          title={t('conn.disconnect')}
                           onClick={() => props.onDisconnectHost(h.id)}
                         >
                           <Icon name="close" size={11} />
@@ -355,7 +373,7 @@ export function QuickHubPopover(props: QuickHubPopoverProps) {
                         class="hub-link-btn"
                         onClick={() => props.onConnectHost(h.id, false)}
                       >
-                        Conectar
+                        {t('conn.connect')}
                       </button>
                     )}
                   </div>
