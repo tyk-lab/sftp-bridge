@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { computeMenuPosition, type MenuPosition } from '../../shared/menu-position.ts'
 import type { FileEntry, PaneId } from '../../shared/types.ts'
 import { t } from '../i18n/index.ts'
 import { Icon } from './Icons.tsx'
@@ -58,8 +59,27 @@ export function ContextMenu({
   }, [callbacks])
 
   // Keep menu inside viewport bounds
-  const left = Math.min(menu.x, Math.max(8, window.innerWidth - 230))
-  const top = Math.min(menu.y, Math.max(8, window.innerHeight - 360))
+  const [position, setPosition] = useState<MenuPosition | null>(null)
+
+  useLayoutEffect(() => {
+    const reposition = () => {
+      const el = ref.current
+      if (!el) return
+      setPosition(
+        computeMenuPosition({
+          x: menu.x,
+          y: menu.y,
+          menuWidth: el.offsetWidth,
+          menuHeight: el.scrollHeight + el.offsetHeight - el.clientHeight,
+          viewportWidth: window.innerWidth,
+          viewportHeight: window.innerHeight
+        })
+      )
+    }
+    reposition()
+    window.addEventListener('resize', reposition)
+    return () => window.removeEventListener('resize', reposition)
+  }, [menu])
 
   const single = menu.entries.length === 1 ? menu.entries[0] : null
   const hasSelection = menu.entries.length > 0
@@ -70,11 +90,19 @@ export function ContextMenu({
   }
 
   return (
-    <div ref={ref} class="context-menu" style={{ left: `${left}px`, top: `${top}px` }}>
+    <div
+      ref={ref}
+      class="context-menu"
+      style={
+        position
+          ? { left: `${position.left}px`, top: `${position.top}px`, maxHeight: `${position.maxHeight}px` }
+          : { left: '0px', top: '0px', visibility: 'hidden' }
+      }
+    >
       {single?.isDirectory && (
         <button class="ctx-item" onClick={() => run(() => callbacks.onOpenFolder(menu.paneId, single))}>
           <span class="ctx-item-left">
-            <Icon name="folder" size={13} /> t('ctx.openFolder')
+            <Icon name="folder" size={13} /> {t('ctx.openFolder')}
           </span>
         </button>
       )}
@@ -109,7 +137,7 @@ export function ContextMenu({
           {single.isImage && (
             <button class="ctx-item" onClick={() => run(() => callbacks.onPreviewImage(menu.paneId, single))}>
               <span class="ctx-item-left">
-                <Icon name="image" size={13} /> t('ctx.previewImage')
+                <Icon name="image" size={13} /> {t('ctx.previewImage')}
               </span>
             </button>
           )}
@@ -121,14 +149,14 @@ export function ContextMenu({
           {!single.isEditableText && !single.isImage && (
             <button class="ctx-item" onClick={() => run(() => callbacks.onEdit(menu.paneId, single, true))}>
               <span class="ctx-item-left">
-                <Icon name="file-text" size={13} /> t('ctx.forceText')
+                <Icon name="file-text" size={13} /> {t('ctx.forceText')}
               </span>
             </button>
           )}
           {!single.isImage && (
             <button class="ctx-item" onClick={() => run(() => callbacks.onTailLog(menu.paneId, single))}>
               <span class="ctx-item-left">
-                <Icon name="terminal" size={13} /> t('ctx.tailLive')
+                <Icon name="terminal" size={13} /> {t('ctx.tailLive')}
               </span>
             </button>
           )}
@@ -140,12 +168,12 @@ export function ContextMenu({
           <div class="ctx-sep" />
           <button class="ctx-item" onClick={() => run(() => callbacks.onCompress(menu.paneId, menu.entries, 'zip'))}>
             <span class="ctx-item-left">
-              <Icon name="archive" size={13} /> t('ctx.compressZip')
+              <Icon name="archive" size={13} /> {t('ctx.compressZip')}
             </span>
           </button>
           <button class="ctx-item" onClick={() => run(() => callbacks.onCompress(menu.paneId, menu.entries, 'tar.gz'))}>
             <span class="ctx-item-left">
-              <Icon name="archive" size={13} /> t('ctx.compressTarGz')
+              <Icon name="archive" size={13} /> {t('ctx.compressTarGz')}
             </span>
           </button>
         </>
@@ -155,12 +183,12 @@ export function ContextMenu({
         <>
           <button class="ctx-item" onClick={() => run(() => callbacks.onExtract(menu.paneId, single, false))}>
             <span class="ctx-item-left">
-              <Icon name="archive" size={13} /> t('ctx.extractHere')
+              <Icon name="archive" size={13} /> {t('ctx.extractHere')}
             </span>
           </button>
           <button class="ctx-item" onClick={() => run(() => callbacks.onExtract(menu.paneId, single, true))}>
             <span class="ctx-item-left">
-              <Icon name="folder" size={13} /> t('ctx.extractToFolder')
+              <Icon name="folder" size={13} /> {t('ctx.extractToFolder')}
             </span>
           </button>
         </>
@@ -169,12 +197,12 @@ export function ContextMenu({
       <div class="ctx-sep" />
       <button class="ctx-item" onClick={() => run(() => callbacks.onNewFolder(menu.paneId))}>
         <span class="ctx-item-left">
-          <Icon name="plus" size={13} /> t('ctx.newFolder')
+          <Icon name="plus" size={13} /> {t('ctx.newFolder')}
         </span>
       </button>
       <button class="ctx-item" onClick={() => run(() => callbacks.onNewFile(menu.paneId))}>
         <span class="ctx-item-left">
-          <Icon name="file-text" size={13} /> t('ctx.newFile')
+          <Icon name="file-text" size={13} /> {t('ctx.newFile')}
         </span>
       </button>
 
@@ -188,12 +216,12 @@ export function ContextMenu({
           </button>
           <button class="ctx-item" onClick={() => run(() => callbacks.onCopyPath(single))}>
             <span class="ctx-item-left">
-              <Icon name="copy" size={13} /> t('ctx.copyPath')
+              <Icon name="copy" size={13} /> {t('ctx.copyPath')}
             </span>
           </button>
           <button class="ctx-item" onClick={() => run(() => callbacks.onChmod(menu.paneId, single))}>
             <span class="ctx-item-left">
-              <Icon name="lock" size={13} /> t('ctx.chmod')
+              <Icon name="lock" size={13} /> {t('ctx.chmod')}
             </span>
           </button>
         </>
@@ -202,7 +230,7 @@ export function ContextMenu({
       <div class="ctx-sep" />
       <button class="ctx-item" onClick={() => run(() => callbacks.onRefresh(menu.paneId))}>
         <span class="ctx-item-left">
-          <Icon name="refresh" size={13} /> t('ctx.refresh')
+          <Icon name="refresh" size={13} /> {t('ctx.refresh')}
         </span>
       </button>
 
