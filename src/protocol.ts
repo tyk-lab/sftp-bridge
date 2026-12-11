@@ -8,6 +8,7 @@ import type {
   HostProfile,
   HostSftpState,
   ImagePreviewPayload,
+  NativeEditorResult,
   PersistedSessionState,
   PluginUserSettings,
   SaveHostInput,
@@ -157,6 +158,16 @@ declare module 'orca' {
     }
 
     // Quick text editor
+    'editor.openRemote': {
+      input: { path: string; hostId: string }
+      output: NativeEditorResult
+    }
+    'editor.cleanCache': {
+      output: { removed: number; kept: number; errors: number }
+    }
+    'editor.releaseCache': {
+      output: { released: number; kept: number }
+    }
     'editor.read': {
       input: { side: Side; path: string; hostId?: string; forceText?: boolean }
       output: EditorFilePayload

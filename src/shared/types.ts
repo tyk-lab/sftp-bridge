@@ -246,6 +246,11 @@ export interface PluginUserSettings {
   maxEditableFileKB: number
 }
 
+export type NativeEditorResult =
+  | { kind: 'opened'; showWorkspaceManually?: false }
+  | { kind: 'opened'; showWorkspaceManually: true; directory: string }
+  | { kind: 'fallback'; reason: 'unavailable' | 'workspaceMissing' | 'failed'; directory: string }
+
 export interface EditorFilePayload {
   side: Side
   hostId?: string

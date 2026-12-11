@@ -115,9 +115,16 @@
         "default": true
       },
       {
+        "key": "editCacheDirectory",
+        "title": "本地编辑缓存目录 / Pasta de cache de edição",
+        "description": "留空使用用户目录下的 orca/sftp-edit-cache。将此目录添加为 Orca 文件夹工作区。 / Vazio usa orca/sftp-edit-cache na pasta do usuário. Adicione a pasta como workspace no Orca.",
+        "type": "string",
+        "default": ""
+      },
+      {
         "key": "maxEditableFileKB",
-        "title": "Tamanho máximo no editor rápido (KB)",
-        "description": "Limite de segurança para abrir arquivos no editor integrado.",
+        "title": "Tamanho máximo para edição (KB)",
+        "description": "Limite de segurança para abrir arquivos no editor nativo ou integrado.",
         "type": "integer",
         "default": 1024,
         "minimum": 64,
@@ -128,6 +135,9 @@
   "capabilities": [
     {
       "kind": "workspace:read"
+    },
+    {
+      "kind": "workspace:write"
     },
     {
       "kind": "storage:own"

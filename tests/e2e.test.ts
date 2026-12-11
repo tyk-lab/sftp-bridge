@@ -1,11 +1,12 @@
 import { generateKeyPairSync } from 'node:crypto'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import type { Server as Ssh2ServerType } from 'ssh2'
 import '../src/protocol.ts'
+import { cacheRelativePath } from '../src/worker/edit-cache-files.ts'
 import * as workerMod from '../dist/worker.mjs'
 
 const require = createRequire(import.meta.url)
@@ -237,28 +238,32 @@ async function waitUntil(fn: () => Promise<boolean>, timeoutMs = 6000): Promise<
 test('E2E: full SFTP lifecycle, errors, capabilities, Finder chunked upload, diff/bak, preview & events', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'sftp-bridge-e2e-'))
   const sftpSrv = await startTestSftpServer()
+  let deactivate = async () => {}
 
   try {
-    const worker = await mountWorker(workerMod, {
-      host: mockHost({
-        results: {
-          'workspace.readContext': {
-            workspaceId: 'ws-1',
-            branch: 'main',
-            displayName: 'Demo Workspace',
-            terminals: []
-          },
-          'workspace.list': {
-            workspaces: [
-              { id: 'ws-1', kind: 'folder', name: 'Demo Workspace', path: dir, branch: 'main', hostId: 'local' }
-            ],
-            truncated: false
-          },
-          'statusBar.update': { ok: true },
-          'notifications.show': { delivered: true }
-        }
-      })
+    const host = mockHost({
+      settings: { editCacheDirectory: dir },
+      results: {
+        'workspace.readContext': {
+          workspaceId: 'ws-1',
+          branch: 'main',
+          displayName: 'Demo Workspace',
+          terminals: []
+        },
+        'workspace.list': {
+          workspaces: [
+            { id: 'ws-1', kind: 'folder', name: 'Demo Workspace', path: dir, branch: 'main', hostId: 'local' }
+          ],
+          truncated: false
+        },
+        'editor.open': { opened: true },
+        'workspace.open': { opened: true },
+        'statusBar.update': { ok: true },
+        'notifications.show': { delivered: true }
+      }
     })
+    const worker = await mountWorker(workerMod, { host })
+    deactivate = () => worker.deactivate()
 
     // 1. Error handling before connection & input validation
     await assert.rejects(() => worker.request('fs.list', { side: 'remote', path: '/root' }))
@@ -302,6 +307,26 @@ test('E2E: full SFTP lifecycle, errors, capabilities, Finder chunked upload, dif
     assert.equal(remoteDoc.content, '# Title')
     await worker.request('editor.write', { side: 'remote', path: created.createdPath, content: '# Updated' })
     assert.equal(sftpSrv.files.get('/root/e2e-dir/notes.md')?.data.toString('utf8'), '# Updated')
+
+    const nativePath = '/root/e2e-dir/notes.md'
+    const relativePath = cacheRelativePath(saved.host.id, nativePath)
+    const cacheFile = join(dir, relativePath)
+    const nativeFile = { hostId: saved.host.id, path: nativePath }
+    assert.deepEqual(await worker.request('editor.openRemote', nativeFile), { kind: 'opened' })
+    assert.deepEqual(host.callsOf('editor.open'), [{ workspaceId: 'ws-1', path: relativePath }])
+    assert.deepEqual(host.callsOf('workspace.open'), [{ workspaceId: 'ws-1' }])
+    assert.equal(await readFile(cacheFile, 'utf8'), '# Updated')
+    assert.deepEqual(await worker.request('editor.cleanCache'), { removed: 0, kept: 1, errors: 0 })
+    await writeFile(`${cacheFile}.save`, '# Saved in Orca')
+    await rename(`${cacheFile}.save`, cacheFile)
+    await waitUntil(async () => sftpSrv.files.get(nativePath)?.data.toString() === '# Saved in Orca')
+    await waitUntil(async () => host.callsOf('notifications.show').some((params) =>
+      (params as { title: string }).title === 'SFTP 编辑已保存到远端'
+    ))
+    await assert.rejects(() => worker.request('editor.openRemote', {
+      hostId: saved.host.id, path: '/root/icon.png'
+    }))
+    assert.deepEqual(await worker.request('editor.releaseCache'), { released: 1, kept: 0 })
 
     await worker.request('fs.chmod', { side: 'remote', path: created.createdPath, mode: '600' })
     assert.equal((sftpSrv.files.get('/root/e2e-dir/notes.md')!.mode & 0o777), 0o600)
@@ -381,14 +406,18 @@ test('E2E: full SFTP lifecycle, errors, capabilities, Finder chunked upload, dif
     assert.ok(worker.posts.some((p) => p.event === 'workspace.hint'))
 
     // 9. Disconnect & delete host (cleans binding + secret)
-    await worker.request('connection.disconnect', {})
+    await worker.request('connection.disconnect', { hostId: saved.host.id })
+    await assert.rejects(() => readFile(cacheFile))
+    host.respond('workspace.list', { workspaces: [], truncated: false })
+    assert.deepEqual(await worker.request('editor.openRemote', nativeFile), {
+      kind: 'fallback', reason: 'workspaceMissing', directory: dir
+    })
     await worker.request('hosts.delete', { hostId: saved.host.id })
 
     // 10. Least-privilege check: zero capability refusals!
     assert.deepEqual(worker.refusals, [])
-
-    await worker.deactivate()
   } finally {
+    await deactivate()
     await sftpSrv.close()
     await rm(dir, { recursive: true, force: true })
   }

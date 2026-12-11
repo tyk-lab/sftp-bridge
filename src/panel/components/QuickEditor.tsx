@@ -7,11 +7,13 @@ import { MarkdownPreview } from './MarkdownPreview.tsx'
 
 export function QuickEditor({
   file,
+  notice,
   onSave,
   onReload,
   onClose
 }: {
   file: EditorFilePayload
+  notice?: string
   onSave: (content: string) => Promise<void>
   onReload: () => Promise<void>
   onClose: () => void
@@ -159,6 +161,12 @@ export function QuickEditor({
           </button>
         </div>
       </div>
+
+      {notice && (
+        <div class="editor-footer" role="status" style={{ overflowWrap: 'anywhere' }}>
+          {notice}
+        </div>
+      )}
 
       {confirmDiscard && (
         <div class="banner-error" style={{ margin: '0', borderRadius: 0 }}>

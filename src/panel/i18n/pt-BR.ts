@@ -338,6 +338,17 @@ export const messages = {
   'hub.manageHosts': 'Gerenciar hosts...',
   'hub.reconnect': 'Reconectar',
   'hub.language': 'Idioma / 语言',
+  'cache.clean': 'Limpar cache local de edição',
+  'cache.release': 'Encerrar monitoramento de edição',
+  'cache.confirmRelease': 'Feche todas as abas de edição do cache SFTP. Os arquivos sincronizados poderão ser limpos. As alterações pendentes serão preservadas.',
+  'cache.releaseConfirmed': 'Abas fechadas, encerrar monitoramento',
+  'cache.cleanupResult': 'Cache de edição: {removed} removido(s), {kept} preservado(s), {errors} erro(s).',
+  'cache.releaseResult': 'Monitoramento encerrado para {released} arquivo(s). {kept} ainda aguardam sincronização.',
+  'cache.actionFailed': 'Falha na operação do cache de edição: {error}',
+  'cache.workspaceMissing': 'Editor integrado aberto. Adicione {directory} como workspace de pasta no Orca para usar o editor nativo.',
+  'cache.unavailable': 'O editor nativo está indisponível. O editor integrado foi aberto. A pasta de edição nativa é {directory}.',
+  'cache.failed': 'Falha ao abrir o editor nativo. O editor integrado foi aberto. Verifique o workspace de pasta {directory}.',
+  'cache.showWorkspace': 'Arquivo aberto no Orca. Selecione o workspace de cache {directory}.',
 
   // Editor rápido
   'editor.unsavedTitle': 'Alterações não salvas',

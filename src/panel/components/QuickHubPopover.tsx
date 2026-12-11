@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'preact/hooks'
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { formatBytes, formatSpeed } from '../../shared/file-utils.ts'
 import { deduplicateHostsForDisplay } from '../../shared/host-display.ts'
 import type {
@@ -30,6 +30,8 @@ export interface QuickHubPopoverProps {
   onSyncWorkspace: () => void
   onToggleLayout: () => void
   onRefreshHosts: () => void
+  onCleanEditCache: () => void
+  onReleaseEditCache: () => void
   onNewHost: () => void
   onOpenFullTransfers: () => void
   onTransferAction: (
@@ -58,6 +60,7 @@ function stateText(state: HostConnectionState): string {
 export function QuickHubPopover(props: QuickHubPopoverProps) {
   const ref = useRef<HTMLDivElement>(null)
   const locale = useLocale()
+  const [confirmRelease, setConfirmRelease] = useState(false)
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
@@ -309,7 +312,32 @@ export function QuickHubPopover(props: QuickHubPopoverProps) {
                 {t('hub.language')}: {LOCALE_LABELS[locale]}
               </span>
             </button>
+            <button class="hub-action-item" onClick={() => {
+              props.onCleanEditCache()
+              props.onClose()
+            }}>
+              <Icon name="trash" size={13} />
+              <span>{t('cache.clean')}</span>
+            </button>
+            <button class="hub-action-item" onClick={() => setConfirmRelease(true)}>
+              <Icon name="close" size={13} />
+              <span>{t('cache.release')}</span>
+            </button>
           </div>
+          {confirmRelease && (
+            <div>
+              <p>{t('cache.confirmRelease')}</p>
+              <button class="btn ghost" onClick={() => setConfirmRelease(false)}>
+                {t('common.cancel')}
+              </button>
+              <button class="btn primary" onClick={() => {
+                props.onReleaseEditCache()
+                props.onClose()
+              }}>
+                {t('cache.releaseConfirmed')}
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Section 3: Hosts with REAL live SFTP status + in-use indicator */}

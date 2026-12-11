@@ -44,6 +44,7 @@ import {
   startLocalTail,
   writeLocalText
 } from './local-fs.ts'
+import { NativeEditor } from './native-editor.ts'
 import { type RemoteTransport, SFTP_OPEN_FLAGS, SshSftpTransport } from './ssh-sftp-client.ts'
 import { TransferManager } from './transfer-manager.ts'
 import type { TailHandle } from './transport-types.ts'
@@ -73,6 +74,7 @@ const DEFAULT_SETTINGS: PluginUserSettings = {
 let activeTransportsRef: Map<string, RemoteTransport> | null = null
 let activeManager: TransferManager | null = null
 let activeHostPollTimer: ReturnType<typeof setInterval> | null = null
+let activeNativeEditor: NativeEditor | null = null
 const activeTails = new Map<string, { stop: () => void }>()
 
 export default function activate(orca: OrcaWorkerApi): void {
@@ -98,6 +100,11 @@ export default function activate(orca: OrcaWorkerApi): void {
     connecting: false
   }
   let currentSettings: PluginUserSettings = { ...DEFAULT_SETTINGS }
+  const nativeEditor = new NativeEditor(orca, (hostId) => {
+    if (manuallyDisconnected.has(hostId)) throw new Error('SFTP 连接已断开，请重新连接后重试。')
+    return resolveActiveTransport(hostId)
+  })
+  activeNativeEditor = nativeEditor
 
   function getHostStatesSnapshot(): Record<string, HostSftpState> {
     const out: Record<string, HostSftpState> = {}
@@ -113,6 +120,7 @@ export default function activate(orca: OrcaWorkerApi): void {
             state: 'disconnected'
           }
           hostStates.set(id, dropped)
+          void nativeEditor.clean({ hostId: id })
           out[id] = dropped
           continue
         }
@@ -123,6 +131,7 @@ export default function activate(orca: OrcaWorkerApi): void {
             state: 'disconnected'
           }
           hostStates.set(id, dropped)
+          void nativeEditor.clean({ hostId: id })
           out[id] = dropped
           continue
         }
@@ -164,6 +173,7 @@ export default function activate(orca: OrcaWorkerApi): void {
             source: 'orca',
             remoteHome: cur?.remoteHome
           })
+          nativeEditor.retryHost(profile.id)
           changed = true
         }
       } else if (
@@ -183,6 +193,7 @@ export default function activate(orca: OrcaWorkerApi): void {
             state: 'disconnected',
             source: 'orca'
           })
+          void nativeEditor.clean({ hostId: profile.id })
           changed = true
         }
       }
@@ -197,6 +208,7 @@ export default function activate(orca: OrcaWorkerApi): void {
           transports.delete(id)
         }
         hostStates.delete(id)
+        void nativeEditor.clean({ hostId: id })
         changed = true
       }
     }
@@ -650,6 +662,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     updateStatusBar(transferManager.getSnapshot())
     const hosts = await refreshHosts()
     post('hosts.updated', { hosts })
+    await nativeEditor.clean({ hostId })
     return { hosts }
   })
 
@@ -707,6 +720,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       })
       post('connection.updated', connectionStatus)
       updateStatusBar(transferManager.getSnapshot())
+      nativeEditor.retryHost(profile.id)
       return {
         connection: connectionStatus,
         hostState: nextHostState,
@@ -776,6 +790,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     await patchSession({ wasConnected: stillConnected }).catch(() => undefined)
     post('connection.updated', connectionStatus)
     updateStatusBar(transferManager.getSnapshot())
+    await nativeEditor.clean({ hostId: targetId })
     return { connection: connectionStatus, hostStates: getHostStatesSnapshot() }
   })
 
@@ -1000,6 +1015,14 @@ export default function activate(orca: OrcaWorkerApi): void {
     const extractedTo = await transport.extract(archivePath, destinationDir, createSubfolder)
     return { extractedTo }
   })
+
+  handle('editor.openRemote', async ({ path, hostId }) => {
+    const settings = await loadSettings()
+    const maxKB = Math.min(4096, Math.max(64, Math.floor(settings.maxEditableFileKB)))
+    return nativeEditor.open(hostId, path, maxKB * 1024)
+  })
+  handle('editor.cleanCache', () => nativeEditor.cache.clean())
+  handle('editor.releaseCache', () => nativeEditor.cache.releaseClosedEditors())
 
   handle('editor.read', async ({ side, path, hostId, forceText }) => {
     // Cap at 700 KB so JSON RPC stays comfortably under Orca's 1 MiB response limit
@@ -1323,10 +1346,13 @@ export async function deactivate(): Promise<void> {
   for (const t of activeTails.values()) t.stop()
   activeTails.clear()
   activeManager?.shutdown()
+  const editorShutdown = activeNativeEditor?.shutdown()
   if (activeTransportsRef) {
     for (const t of activeTransportsRef.values()) t.destroy()
     activeTransportsRef.clear()
   }
   activeTransportsRef = null
   activeManager = null
+  activeNativeEditor = null
+  await editorShutdown
 }

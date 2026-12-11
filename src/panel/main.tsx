@@ -14,6 +14,7 @@ import type {
   HostSftpState,
   ImagePreviewPayload,
   LayoutMode,
+  NativeEditorResult,
   PaneEndpoint,
   PaneId,
   PluginUserSettings,
@@ -160,7 +161,11 @@ function App() {
 
   // UI overlays & split sizing
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null)
-  const [editorState, setEditorState] = useState<{ paneId: PaneId; file: EditorFilePayload } | null>(null)
+  const [editorState, setEditorState] = useState<{
+    paneId: PaneId
+    file: EditorFilePayload
+    fallback?: Extract<NativeEditorResult, { kind: 'fallback' }>
+  } | null>(null)
   const [previewState, setPreviewState] = useState<{ paneId: PaneId; image: ImagePreviewPayload } | null>(null)
   const [tailSession, setTailSession] = useState<ActiveTailSession | null>(null)
   const [syncBrowsing, setSyncBrowsing] = useState(false)
@@ -773,19 +778,51 @@ function App() {
       const pane = getPane(paneId)
       if (!pane.endpoint) return
       try {
+        let fallback: Extract<NativeEditorResult, { kind: 'fallback' }> | undefined
+        if (pane.endpoint.kind === 'remote' && !forceText) {
+          const native = await requestWorker('editor.openRemote', {
+            path: entry.path,
+            hostId: pane.endpoint.hostId
+          })
+          if (native.kind === 'opened') {
+            if (native.showWorkspaceManually) {
+              notify(t('cache.showWorkspace', { directory: native.directory }))
+            }
+            return
+          }
+          fallback = native
+        }
         const payload = await requestWorker('editor.read', {
           side: pane.endpoint.kind,
           path: entry.path,
           hostId: pane.endpoint.kind === 'remote' ? pane.endpoint.hostId : undefined,
           forceText
         })
-        setEditorState({ paneId, file: payload })
+        setEditorState({ paneId, file: payload, fallback })
       } catch (err) {
         notify(err instanceof Error ? err.message : String(err), true)
       }
     },
     [getPane, notify]
   )
+
+  const cleanEditCache = useCallback(async () => {
+    try {
+      const result = await requestWorker('editor.cleanCache')
+      notify(t('cache.cleanupResult', result), result.errors > 0)
+    } catch (error) {
+      notify(t('cache.actionFailed', { error: String(error) }), true)
+    }
+  }, [notify])
+
+  const releaseEditCache = useCallback(async () => {
+    try {
+      const result = await requestWorker('editor.releaseCache')
+      notify(t('cache.releaseResult', result), result.kept > 0)
+    } catch (error) {
+      notify(t('cache.actionFailed', { error: String(error) }), true)
+    }
+  }, [notify])
 
   const dispatchEnqueue = useCallback(
     async (
@@ -1756,6 +1793,7 @@ function App() {
       {editorState && (
         <QuickEditor
           file={editorState.file}
+          notice={editorState.fallback && t(`cache.${editorState.fallback.reason}`, editorState.fallback)}
           onSave={async (nextContent) => {
             const { file, paneId } = editorState
             const res = await requestWorker('editor.write', {
@@ -1776,14 +1814,14 @@ function App() {
             void refreshPane(paneId)
           }}
           onReload={async () => {
-            const { file, paneId } = editorState
+            const { file } = editorState
             const fresh = await requestWorker('editor.read', {
               side: file.side,
               path: file.path,
               hostId: file.hostId,
               forceText: true
             })
-            setEditorState({ paneId, file: fresh })
+            setEditorState({ ...editorState, file: fresh })
             notify(t('notify.fileReloaded'))
           }}
           onClose={() => setEditorState(null)}
@@ -1840,6 +1878,8 @@ function App() {
           onSyncWorkspace={() => void handleSyncWorkspace()}
           onToggleLayout={toggleLayout}
           onRefreshHosts={refreshHostsList}
+          onCleanEditCache={() => void cleanEditCache()}
+          onReleaseEditCache={() => void releaseEditCache()}
           onNewHost={() => setModal({ kind: 'host' })}
           onOpenFullTransfers={() => {
             if (effectiveLayout === 'split') setDrawerOpen(true)

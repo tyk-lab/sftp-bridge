@@ -30,6 +30,12 @@ Ponte SFTP integrada à sidebar da **Orca IDE** com suporte unificado para:
 - **Editor rápido + Preview de Markdown e Imagens:** edite `.md`, `.txt`, `.srt`, `.json`, `.yml`, `.env` e código direto no painel (`⌘S` / `⌘F`), alterne **Editar ↔ Preview** em arquivos Markdown e visualize imagens (`.png`, `.jpg`, `.svg`, `.webp`, `.gif`) com zoom sem precisar baixar.
 - **Menu de contexto (botão direito):** enviar/baixar (normal ou prioritário), editar, visualizar imagem, `tail -f`, compactar (`.zip` / `.tar.gz` no servidor ou local), descompactar (`.zip`, `.tar.gz`, `.tgz`, `.tar`, `.tar.bz2`, `.tar.xz`, `.gz`, `.7z`, `.rar`), nova pasta, novo arquivo, renomear, copiar caminho, `chmod` e excluir com confirmação.
 
+## Edição remota no Orca
+
+Adicione `~/orca/sftp-edit-cache` como workspace de pasta no Orca. Para usar outra pasta, configure o caminho absoluto em `editCacheDirectory` nas configurações do plugin e adicione essa pasta como workspace. Se a pasta padrão ainda não existir, tente abrir um arquivo remoto pelo painel para criá-la. Quando o workspace ou o editor nativo estiver indisponível, o painel abre o editor integrado.
+
+Ao salvar um arquivo no editor nativo, o SFTP Bridge envia a alteração pelo SFTP e exibe o resultado em uma notificação. Arquivos com falha de envio continuam no cache e são reenviados após reconectar. Depois de fechar as abas de edição, use **Encerrar monitoramento de edição** na Central Rápida. **Limpar cache local de edição** remove arquivos sincronizados que já saíram do monitoramento. A limpeza automática também ocorre na inicialização, ao desconectar e após 24 horas sem atividade.
+
 ## Desenvolvimento e Validação
 
 ```bash

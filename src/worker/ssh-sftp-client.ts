@@ -875,10 +875,11 @@ export class SshSftpTransport implements RemoteTransport {
       const buf = Buffer.allocUnsafe(64 * 1024)
       let pos = 0
       while (true) {
-        const read = await this.readChunk(handle, buf, 0, buf.length, pos)
+        const read = await this.readChunk(handle, buf, 0, Math.min(buf.length, maxBytes - pos + 1), pos)
         if (read <= 0) break
-        chunks.push(Buffer.from(buf.subarray(0, read)))
         pos += read
+        if (pos > maxBytes) throw new Error('Arquivo excedeu o tamanho máximo permitido.')
+        chunks.push(Buffer.from(buf.subarray(0, read)))
       }
       return Buffer.concat(chunks)
     } finally {
@@ -922,9 +923,11 @@ export class SshSftpTransport implements RemoteTransport {
         await this.writeChunk(handle, buf, offset, len, offset)
         offset += len
       }
-    } finally {
+    } catch (error) {
       await this.closeHandle(handle).catch(() => undefined)
+      throw error
     }
+    await this.closeHandle(handle)
     const st = await this.stat(remotePath).catch(() => ({ mtimeMs: Date.now(), size: buf.length }))
     return { mtimeMs: st.mtimeMs, size: buf.length }
   }

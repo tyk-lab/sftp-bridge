@@ -337,6 +337,17 @@ export const messages = {
   'hub.manageHosts': '管理主机...',
   'hub.reconnect': '重新连接',
   'hub.language': '语言 / Idioma',
+  'cache.clean': '清理本地编辑缓存',
+  'cache.release': '结束原生编辑监听',
+  'cache.confirmRelease': '请先关闭所有 SFTP 缓存编辑标签页。结束监听后，已同步的缓存可以清理，未同步的文件继续保留。',
+  'cache.releaseConfirmed': '标签页已关闭，结束监听',
+  'cache.cleanupResult': '本地编辑缓存已清理 {removed} 个，保留 {kept} 个，失败 {errors} 个。',
+  'cache.releaseResult': '已结束 {released} 个文件的监听，{kept} 个文件仍待同步。',
+  'cache.actionFailed': '编辑缓存操作失败：{error}',
+  'cache.workspaceMissing': '已改用内置编辑器。将 {directory} 添加为 Orca 文件夹工作区，即可启用原生编辑器。',
+  'cache.unavailable': '当前 Orca 无法打开原生编辑器，已改用内置编辑器。原生编辑使用文件夹工作区 {directory}。',
+  'cache.failed': '原生编辑器打开失败，已改用内置编辑器。请检查 Orca 文件夹工作区 {directory}。',
+  'cache.showWorkspace': '文件已在 Orca 打开，请切换到缓存工作区 {directory}。',
 
   // 快速编辑器
   'editor.unsavedTitle': '有未保存的修改',
