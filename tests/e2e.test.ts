@@ -312,6 +312,7 @@ test('E2E: full SFTP lifecycle, errors, capabilities, Finder chunked upload, dif
     const relativePath = cacheRelativePath(saved.host.id, nativePath)
     const cacheFile = join(dir, relativePath)
     const nativeFile = { hostId: saved.host.id, path: nativePath }
+    assert.deepEqual(await worker.request('nativeEditor.setupCacheWorkspace'), { workspaceId: 'ws-1' })
     assert.deepEqual(await worker.request('editor.openRemote', nativeFile), { kind: 'opened' })
     assert.deepEqual(host.callsOf('editor.open'), [{ workspaceId: 'ws-1', path: relativePath }])
     assert.deepEqual(host.callsOf('workspace.open'), [{ workspaceId: 'ws-1' }])

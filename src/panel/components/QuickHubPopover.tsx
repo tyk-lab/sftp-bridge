@@ -389,11 +389,10 @@ export function QuickHubPopover(props: QuickHubPopoverProps) {
                           <Icon name="refresh" size={11} />
                         </button>
                         <button
-                          class="icon-btn"
-                          title={t('conn.disconnect')}
+                          class="hub-link-btn"
                           onClick={() => props.onDisconnectHost(h.id)}
                         >
-                          <Icon name="close" size={11} />
+                          {t('hub.disconnect')}
                         </button>
                       </>
                     ) : st === 'connecting' ? null : (

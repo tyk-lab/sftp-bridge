@@ -46,14 +46,13 @@ import {
 } from './local-fs.ts'
 import { NativeEditor } from './native-editor.ts'
 import { type RemoteTransport, SFTP_OPEN_FLAGS, SshSftpTransport } from './ssh-sftp-client.ts'
-import { openSshTerminal } from './ssh-terminal.ts'
+import { hostSecretKey, openSshTerminal, terminalPasswordKey } from './ssh-terminal.ts'
 import { TransferManager } from './transfer-manager.ts'
 import type { TailHandle } from './transport-types.ts'
 
 const STORAGE_HOSTS_KEY = 'sftp.savedHosts.v1'
 const STORAGE_BOOKMARKS_KEY = 'sftp.bookmarks.v1'
 const STORAGE_SESSION_KEY = 'sftp.session.v1'
-const SECRET_PREFIX = 'host-secret:'
 
 const DEFAULT_SESSION: PersistedSessionState = {
   lastHostId: null,
@@ -76,9 +75,12 @@ let activeTransportsRef: Map<string, RemoteTransport> | null = null
 let activeManager: TransferManager | null = null
 let activeHostPollTimer: ReturnType<typeof setInterval> | null = null
 let activeNativeEditor: NativeEditor | null = null
+let activeTerminalLifetime: AbortController | null = null
 const activeTails = new Map<string, { stop: () => void }>()
 
 export default function activate(orca: OrcaWorkerApi): void {
+  const terminalLifetime = new AbortController()
+  activeTerminalLifetime = terminalLifetime
   const transports = new Map<string, RemoteTransport>()
   activeTransportsRef = transports
   const hostStates = new Map<string, HostSftpState>()
@@ -356,7 +358,12 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   async function refreshHosts(): Promise<HostProfile[]> {
     const bindings = await loadSavedBindings()
-    cachedHosts = await discoverAllHosts(bindings)
+    const hosts = await discoverAllHosts(bindings)
+    await Promise.all(hosts.filter((profile) => profile.authMethod === 'password' && !profile.hasSecret)
+      .map(async (profile) => {
+        profile.hasSecret = Boolean(await orca.secrets.get(hostSecretKey(profile.id)).catch(() => null))
+      }))
+    cachedHosts = hosts
     syncOrcaHostStates(cachedHosts)
     return cachedHosts
   }
@@ -451,8 +458,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       throw err
     }
 
-    const secret = profile.hasSecret
-      ? await orca.secrets.get(`${SECRET_PREFIX}${profile.id}`).catch(() => null)
+    const secret = profile.hasSecret || profile.authMethod === 'password'
+      ? await orca.secrets.get(hostSecretKey(profile.id)).catch(() => null)
       : null
 
     const transport = await SshSftpTransport.connect(profile, secret)
@@ -622,11 +629,19 @@ export default function activate(orca: OrcaWorkerApi): void {
         (input.id && b.id === input.id) ||
         (input.orcaEnvironmentId && b.orcaEnvironmentId === input.orcaEnvironmentId)
     )
-    const hasSecret = Boolean(secretVal || existing?.hasSecret)
-    const stored = buildStoredBindingFromInput(input, hasSecret)
+    const stored = buildStoredBindingFromInput(input, Boolean(secretVal || existing?.hasSecret))
+    const sameTarget = existing?.hostname === stored.hostname && existing?.username === stored.username
+      && (existing?.port ?? 22) === stored.port && existing?.sshAlias === stored.sshAlias
+    if (existing && (!sameTarget || existing.authMethod !== stored.authMethod)) {
+      await orca.secrets.delete(terminalPasswordKey(stored.id))
+      if (!secretVal) {
+        await orca.secrets.delete(hostSecretKey(stored.id))
+        stored.hasSecret = false
+      }
+    }
 
     if (secretVal) {
-      await orca.secrets.set(`${SECRET_PREFIX}${stored.id}`, secretVal)
+      await orca.secrets.set(hostSecretKey(stored.id), secretVal)
     }
 
     const next = bindings.filter((b) => b.id !== stored.id)
@@ -650,7 +665,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     const bindings = await loadSavedBindings()
     const next = bindings.filter((b) => b.id !== hostId)
     await saveBindings(next)
-    await orca.secrets.delete(`${SECRET_PREFIX}${hostId}`).catch(() => undefined)
+    await orca.secrets.delete(hostSecretKey(hostId)).catch(() => undefined)
+    await orca.secrets.delete(terminalPasswordKey(hostId)).catch(() => undefined)
     const t = transports.get(hostId)
     if (t) {
       t.destroy()
@@ -1017,11 +1033,11 @@ export default function activate(orca: OrcaWorkerApi): void {
     return { extractedTo }
   })
 
-  handle('terminal.openSsh', async ({ hostId, path }) => {
+  handle('terminal.openSsh', async ({ hostId, path, credentials }) => {
     if (!cachedHosts.length) await refreshHosts()
     const profile = cachedHosts.find((h) => h.id === hostId)
     if (!profile) throw new Error('未找到该远程主机，请刷新主机列表后重试。')
-    return openSshTerminal(orca, profile, path)
+    return openSshTerminal(orca, profile, { path, credentials, signal: terminalLifetime.signal })
   })
 
   handle('editor.openRemote', async ({ path, hostId }) => {
@@ -1029,6 +1045,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const maxKB = Math.min(4096, Math.max(64, Math.floor(settings.maxEditableFileKB)))
     return nativeEditor.open(hostId, path, maxKB * 1024)
   })
+  handle('nativeEditor.setupCacheWorkspace', () => nativeEditor.setupCacheWorkspace())
   handle('editor.cleanCache', () => nativeEditor.cache.clean())
   handle('editor.releaseCache', () => nativeEditor.cache.releaseClosedEditors())
 
@@ -1347,6 +1364,8 @@ export default function activate(orca: OrcaWorkerApi): void {
 }
 
 export async function deactivate(): Promise<void> {
+  activeTerminalLifetime?.abort()
+  activeTerminalLifetime = null
   if (activeHostPollTimer) {
     clearInterval(activeHostPollTimer)
     activeHostPollTimer = null

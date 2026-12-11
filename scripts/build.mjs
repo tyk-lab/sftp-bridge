@@ -80,6 +80,7 @@ async function stageCleanPluginDir() {
     copyFile(resolve(root, 'LICENSE'), resolve(stage, 'LICENSE')),
     copyFile(resolve(root, 'README.md'), resolve(stage, 'README.md')),
     copyFile(resolve(root, 'assets/icon.png'), resolve(stage, 'assets/icon.png')),
+    copyFile(resolve(root, 'assets/ssh-askpass.cmd'), resolve(stage, 'assets/ssh-askpass.cmd')),
     copyFile(resolve(root, 'assets/cover.png'), resolve(stage, 'assets/cover.png')),
     copyFile(resolve(root, 'assets/screenshot-remote-diff.png'), resolve(stage, 'assets/screenshot-remote-diff.png')),
     copyFile(resolve(root, 'dist/worker.mjs'), resolve(stage, 'dist/worker.mjs')),

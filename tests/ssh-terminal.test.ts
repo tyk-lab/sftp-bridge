@@ -1,3 +1,7 @@
+import { generateKeyPairSync } from 'node:crypto'
+import { mkdtemp, rmdir, unlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { assert, hostError, mockHost, mountWorker, test } from 'orca/testing'
 import '../src/protocol.ts'
 import type { HostProfile } from '../src/shared/types.ts'
@@ -112,7 +116,16 @@ const manualHost = {
   port: 2222,
   username: 'deploy',
   authMethod: 'password' as const,
-  password: 'x'
+  password: 'synthetic-test-password'
+}
+
+async function consumePasswordTicket(command: string): Promise<string> {
+  const url = command.match(/SFTP_ASKPASS_URL='?(http:\/\/127\.0\.0\.1:\d+\/password)/)?.[1]
+  const token = command.match(/SFTP_ASKPASS_TOKEN='?([a-f0-9]{64})/)?.[1]
+  assert.ok(url && token)
+  const response = await fetch(url!, { headers: { Authorization: `Bearer ${token}` } })
+  assert.equal(response.status, 200)
+  return response.text()
 }
 
 test('terminal.openSsh creates and focuses a terminal in a local workspace', async () => {
@@ -129,15 +142,90 @@ test('terminal.openSsh creates and focuses a terminal in a local workspace', asy
   try {
     const saved = await worker.request('hosts.save', manualHost)
     const res = await worker.request('terminal.openSsh', { hostId: saved.host.id, path: '/srv/my app' })
-    assert.deepEqual(res, { terminalId: 'term-1', focused: true })
+    assert.deepEqual(res, { kind: 'opened', terminalId: 'term-1', focused: true })
     const created = host.callsOf('terminal.create')[0] as { workspaceId: string; title: string; command: string }
     assert.equal(created.workspaceId, 'ws-local')
     assert.equal(created.title, 'SSH · Prod')
-    assert.match(created.command, /^ssh -t -p 2222 deploy@prod\.example\.com 'cd .*\/srv\/my app.* && exec \$SHELL -l'$/)
+    assert.match(created.command, /ssh .* -t -p 2222 deploy@prod\.example\.com 'cd .*\/srv\/my app.* && exec \$SHELL -l'/)
+    assert.ok(!created.command.includes(manualHost.password))
+    assert.equal(await consumePasswordTicket(created.command), manualHost.password)
     assert.deepEqual(host.callsOf('terminal.focus'), [{ terminalId: 'term-1' }])
     assert.deepEqual(worker.refusals, [])
   } finally {
     await worker.deactivate()
+  }
+})
+
+test('terminal.openSsh requests a missing password and remembers it through Orca secrets', async () => {
+  const host = mockHost({
+    results: {
+      'workspace.list': { workspaces, truncated: false },
+      'statusBar.update': { ok: true },
+      'terminal.create': { terminalId: 'term-2' },
+      'terminal.focus': { focused: true }
+    }
+  })
+  const worker = await mountWorker(workerMod, { host })
+  const password = 'first-login-test-only'
+  try {
+    const saved = await worker.request('hosts.save', { ...manualHost, password: undefined })
+    const input = { hostId: saved.host.id, path: '/srv' }
+    const key = `host-secret:${input.hostId}`
+    assert.deepEqual(await worker.request('terminal.openSsh', input), { kind: 'passwordRequired' })
+    assert.equal(host.callsOf('terminal.create').length, 0)
+
+    const ephemeral = await worker.request('terminal.openSsh', {
+      ...input, credentials: { password, remember: false }
+    })
+    assert.equal(ephemeral.kind, 'opened')
+    assert.equal(host.data().secrets[key], undefined)
+    const created = host.callsOf('terminal.create') as { command: string }[]
+    assert.equal(await consumePasswordTicket(created[0].command), password)
+
+    await worker.request('terminal.openSsh', { ...input, credentials: { password, remember: true } })
+    assert.equal(host.data().secrets[key], password)
+    assert.ok(!JSON.stringify(host.data().storage).includes(password))
+    assert.equal(await consumePasswordTicket((host.callsOf('terminal.create')[1] as { command: string }).command),
+      password)
+
+    assert.equal((await worker.request('terminal.openSsh', input)).kind, 'opened')
+    const reused = host.callsOf('terminal.create')[2] as { command: string }
+    assert.ok(!reused.command.includes(password))
+    assert.equal(await consumePasswordTicket(reused.command), password)
+  } finally {
+    await worker.deactivate()
+  }
+})
+
+test('terminal.openSsh keeps direct SSH for a connection with a local private key', async () => {
+  const host = mockHost({
+    results: {
+      'workspace.list': { workspaces, truncated: false },
+      'statusBar.update': { ok: true },
+      'terminal.create': { terminalId: 'key-term' },
+      'terminal.focus': { focused: true }
+    }
+  })
+  const worker = await mountWorker(workerMod, { host })
+  const directory = await mkdtemp(join(tmpdir(), 'sftp-bridge-key-test-'))
+  const identityFile = join(directory, 'id_ed25519')
+  try {
+    const { privateKey } = generateKeyPairSync('ed25519')
+    await writeFile(identityFile, privateKey.export({ type: 'pkcs8', format: 'pem' }), {
+      flag: 'wx', mode: 0o600
+    })
+    const saved = await worker.request('hosts.save', {
+      ...manualHost, password: undefined, authMethod: 'key', identityFile
+    })
+    const result = await worker.request('terminal.openSsh', { hostId: saved.host.id })
+    assert.deepEqual(result, { kind: 'opened', terminalId: 'key-term', focused: true })
+    const created = host.callsOf('terminal.create')[0] as { command: string }
+    assert.ok(created.command.startsWith('ssh -p 2222 -i '))
+    assert.ok(!created.command.includes('SSH_ASKPASS'))
+  } finally {
+    await worker.deactivate()
+    await unlink(identityFile)
+    await rmdir(directory)
   }
 })
 

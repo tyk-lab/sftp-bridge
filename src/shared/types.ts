@@ -25,6 +25,15 @@ export type HostKind = 'orca-ssh' | 'orca-env' | 'ssh-config' | 'manual'
 
 export type AuthMethod = 'openssh' | 'agent' | 'key' | 'password'
 
+export interface SshTerminalCredentials {
+  password: string
+  remember: boolean
+}
+
+export type SshTerminalResult =
+  | { kind: 'passwordRequired' }
+  | { kind: 'opened'; terminalId: string; focused: boolean }
+
 export interface HostProfile {
   id: string
   name: string

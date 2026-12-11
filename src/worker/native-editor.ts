@@ -2,12 +2,14 @@ import { mkdir } from 'node:fs/promises'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { EditCache, EDIT_CACHE_TTL_MS, UneditableRemoteFile } from './edit-cache.ts'
 import { cacheDirectory, defaultEditCacheDirectory, findCacheWorkspace } from './edit-cache-files.ts'
+import { setupCacheWorkspace } from './cache-workspace.ts'
 import type { RemoteTransport } from './transport-types.ts'
 import type { NativeEditorResult } from '../shared/types.ts'
 
 export class NativeEditor {
   readonly cache: EditCache
   private readonly cleanupTimer: ReturnType<typeof setInterval>
+  private workspaceSetup?: Promise<{ workspaceId: string }>
 
   constructor(
     private readonly orca: OrcaWorkerApi,
@@ -46,13 +48,24 @@ export class NativeEditor {
     void this.cache.retryHost(hostId).catch((error) => this.reportError(error))
   }
 
+  private async cacheDirectory(): Promise<string> {
+    const setting = await this.orca.settings.get('editCacheDirectory')
+    return cacheDirectory(typeof setting === 'string' ? setting : '')
+  }
+
+  async setupCacheWorkspace(): Promise<{ workspaceId: string }> {
+    this.workspaceSetup ??= this.cacheDirectory()
+      .then((directory) => setupCacheWorkspace(this.orca.host, directory))
+      .finally(() => { this.workspaceSetup = undefined })
+    return this.workspaceSetup
+  }
+
   async open(hostId: string, path: string, maxBytes: number): Promise<NativeEditorResult> {
-    const { host, settings } = this.orca
+    const { host } = this.orca
     let directory = defaultEditCacheDirectory
     let remoteError: { value: unknown } | undefined
     try {
-      const customDirectory = await settings.get('editCacheDirectory')
-      directory = cacheDirectory(typeof customDirectory === 'string' ? customDirectory : '')
+      directory = await this.cacheDirectory()
       if (!host.has('editor.open') || !host.has('workspace.open') || !host.has('workspace.list')) {
         return { kind: 'fallback', reason: 'unavailable', directory }
       }

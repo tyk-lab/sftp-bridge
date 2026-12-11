@@ -8,12 +8,14 @@ import { MarkdownPreview } from './MarkdownPreview.tsx'
 export function QuickEditor({
   file,
   notice,
+  onSetupNative,
   onSave,
   onReload,
   onClose
 }: {
   file: EditorFilePayload
   notice?: string
+  onSetupNative?: () => Promise<void>
   onSave: (content: string) => Promise<void>
   onReload: () => Promise<void>
   onClose: () => void
@@ -27,6 +29,8 @@ export function QuickEditor({
   const [findQuery, setFindQuery] = useState('')
   const [saveError, setSaveError] = useState<string | null>(null)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
+  const [settingUp, setSettingUp] = useState(false)
+  const [setupError, setSetupError] = useState<string>()
 
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const gutterRef = useRef<HTMLDivElement>(null)
@@ -36,13 +40,14 @@ export function QuickEditor({
     setContent(file.content)
     setSavedContent(file.content)
     setSaveError(null)
+    setSetupError(undefined)
   }, [file.path, file.mtimeMs])
 
   const dirty = content !== savedContent
   const lineCount = useMemo(() => Math.max(1, content.split('\n').length), [content])
 
   const handleSave = async () => {
-    if (saving) return
+    if (saving || settingUp) return
     setSaving(true)
     setSaveError(null)
     try {
@@ -56,11 +61,25 @@ export function QuickEditor({
   }
 
   const handleClose = () => {
+    if (settingUp) return
     if (dirty && !confirmDiscard) {
       setConfirmDiscard(true)
       return
     }
     onClose()
+  }
+
+  const setupNative = async () => {
+    if (!onSetupNative || dirty || saving || settingUp) return
+    setSettingUp(true)
+    setSetupError(undefined)
+    try {
+      await onSetupNative()
+    } catch (error) {
+      setSetupError(error instanceof Error ? error.message : String(error))
+    } finally {
+      setSettingUp(false)
+    }
   }
 
   const handleFindNext = () => {
@@ -145,7 +164,8 @@ export function QuickEditor({
           >
             <Icon name="search" size={14} />
           </button>
-          <button class="icon-btn" title={t('editor.reloadTitle')} onClick={() => void onReload()}>
+          <button class="icon-btn" disabled={settingUp}
+            title={t('editor.reloadTitle')} onClick={() => void onReload()}>
             <Icon name="refresh" size={14} />
           </button>
           <button
@@ -156,17 +176,28 @@ export function QuickEditor({
           >
             <Icon name="save" size={12} /> {saving ? t('editor.saving') : t('editor.save')}
           </button>
-          <button class="icon-btn" title={t('editor.closeTitle')} onClick={handleClose}>
+          <button class="icon-btn" disabled={settingUp} title={t('editor.closeTitle')} onClick={handleClose}>
             <Icon name="close" size={14} />
           </button>
         </div>
       </div>
 
       {notice && (
-        <div class="editor-footer" role="status" style={{ overflowWrap: 'anywhere' }}>
-          {notice}
+        <div class="editor-footer" style={{ gap: '8px', overflowWrap: 'anywhere' }}>
+          <span role="status">{notice}</span>
+          {onSetupNative && (
+            <button class="btn primary xs" style={{ flexShrink: 0 }}
+              disabled={settingUp || saving || dirty}
+              title={dirty ? t('cache.saveBeforeSetup') : undefined}
+              onClick={() => void setupNative()}
+            >
+              {t(settingUp ? 'cache.settingUp' : 'cache.setup')}
+            </button>
+          )}
         </div>
       )}
+
+      {setupError && <div class="banner-error" role="alert">{setupError}</div>}
 
       {confirmDiscard && (
         <div class="banner-error" style={{ margin: '0', borderRadius: 0 }}>
@@ -230,9 +261,10 @@ export function QuickEditor({
               ref={textareaRef}
               class={`editor-textarea ${wrap ? 'wrap' : ''}`}
               value={content}
+              readOnly={settingUp}
               spellcheck={false}
               onInput={(e) => setContent((e.target as HTMLTextAreaElement).value)}
-              onKeyDown={handleTextareaKeyDown}
+              onKeyDown={settingUp ? undefined : handleTextareaKeyDown}
               onScroll={(e) => {
                 if (gutterRef.current) {
                   gutterRef.current.scrollTop = (e.target as HTMLTextAreaElement).scrollTop

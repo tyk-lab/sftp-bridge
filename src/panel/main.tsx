@@ -20,6 +20,7 @@ import type {
   PluginUserSettings,
   SaveHostInput,
   SearchResultEntry,
+  SshTerminalCredentials,
   TransferDirection,
   TransferPriority,
   TransferSnapshot,
@@ -42,6 +43,7 @@ import {
   PromptModal
 } from './components/Modals.tsx'
 import { QuickEditor } from './components/QuickEditor.tsx'
+import { SshPasswordModal } from './components/SshPasswordModal.tsx'
 import { openFileListEntry } from './file-list-interactions.ts'
 import { QuickHubPopover } from './components/QuickHubPopover.tsx'
 import { TransferPanel } from './components/TransferPanel.tsx'
@@ -172,6 +174,7 @@ function App() {
   const [hubOpen, setHubOpen] = useState(false)
   const [connectionsOpen, setConnectionsOpen] = useState(false)
   const [modal, setModal] = useState<ModalState>(null)
+  const [sshPrompt, setSshPrompt] = useState<{ hostId: string; host: string; path: string } | null>(null)
   const [toast, setToast] = useState<{ text: string; isError?: boolean } | null>(null)
   const [splitRatio, setSplitRatio] = useState(50)
   const [draggingSplit, setDraggingSplit] = useState(false)
@@ -815,6 +818,17 @@ function App() {
     }
   }, [notify])
 
+  const openTerminal = async (
+    target: NonNullable<typeof sshPrompt>, credentials?: SshTerminalCredentials
+  ) => {
+    const res = await requestWorker('terminal.openSsh', { hostId: target.hostId, path: target.path, credentials })
+    if (res.kind === 'passwordRequired') {
+      setSshPrompt(target)
+      return
+    }
+    notify(t(res.focused ? 'notify.terminalOpened' : 'notify.terminalOpenedNoFocus', { host: target.host }))
+  }
+
   const releaseEditCache = useCallback(async () => {
     try {
       const result = await requestWorker('editor.releaseCache')
@@ -1226,7 +1240,7 @@ function App() {
   const canTransferLeftToRight = Boolean(leftToRightDir && leftConnected && rightConnected)
   const canTransferRightToLeft = Boolean(rightToLeftDir && leftConnected && rightConnected)
   const fileListShortcutBlocked = Boolean(
-    modal || contextMenu || editorState || previewState || tailSession || connectionsOpen || hubOpen
+    modal || sshPrompt || contextMenu || editorState || previewState || tailSession || connectionsOpen || hubOpen
   )
 
   const contextCallbacks = {
@@ -1295,15 +1309,11 @@ function App() {
     onOpenTerminal: (paneId: PaneId, path?: string) => {
       const pane = getPane(paneId)
       if (pane.endpoint?.kind !== 'remote') return
-      const hostId = pane.endpoint.hostId
-      void requestWorker('terminal.openSsh', { hostId, path: path ?? pane.path })
-        .then((res) =>
-          notify(
-            t(res.focused ? 'notify.terminalOpened' : 'notify.terminalOpenedNoFocus', {
-              host: getEndpointTitle(pane.endpoint)
-            })
-          )
-        )
+      void openTerminal({
+        hostId: pane.endpoint.hostId,
+        host: getEndpointTitle(pane.endpoint),
+        path: path ?? pane.path
+      })
         .catch((err) => notify(err instanceof Error ? err.message : String(err), true))
     },
     canTransfer: contextMenu
@@ -1812,6 +1822,21 @@ function App() {
         <QuickEditor
           file={editorState.file}
           notice={editorState.fallback && t(`cache.${editorState.fallback.reason}`, editorState.fallback)}
+          onSetupNative={editorState.fallback?.reason === 'workspaceMissing' && editorState.file.hostId
+            ? async () => {
+                const { hostId, path } = editorState.file
+                if (!hostId) return
+                await requestWorker('nativeEditor.setupCacheWorkspace')
+                const native = await requestWorker('editor.openRemote', { hostId, path })
+                if (native.kind === 'fallback') {
+                  throw new Error(t('cache.reopenFailed', { reason: t(`cache.${native.reason}`, native) }))
+                }
+                setEditorState((current) => current === editorState ? null : current)
+                if (native.showWorkspaceManually) {
+                  notify(t('cache.showWorkspace', { directory: native.directory }))
+                }
+              }
+            : undefined}
           onSave={async (nextContent) => {
             const { file, paneId } = editorState
             const res = await requestWorker('editor.write', {
@@ -1911,6 +1936,14 @@ function App() {
       {contextMenu && <ContextMenu menu={contextMenu} callbacks={contextCallbacks} />}
 
       {/* Modals */}
+      {sshPrompt && (
+        <SshPasswordModal
+          key={sshPrompt.hostId}
+          host={sshPrompt.host}
+          onSubmit={(credentials) => openTerminal(sshPrompt, credentials)}
+          onClose={() => setSshPrompt(null)}
+        />
+      )}
       {modal?.kind === 'host' && (
         <HostModal
           initial={modal.initial}

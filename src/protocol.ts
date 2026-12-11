@@ -14,6 +14,8 @@ import type {
   SaveHostInput,
   SearchResultEntry,
   Side,
+  SshTerminalCredentials,
+  SshTerminalResult,
   TransferConflict,
   TransferDirection,
   TransferPriority,
@@ -159,14 +161,17 @@ declare module 'orca' {
 
     // Local Orca terminal with an ssh session to the host
     'terminal.openSsh': {
-      input: { hostId: string; path?: string }
-      output: { terminalId: string; focused: boolean }
+      input: { hostId: string; path?: string; credentials?: SshTerminalCredentials }
+      output: SshTerminalResult
     }
 
     // Quick text editor
     'editor.openRemote': {
       input: { path: string; hostId: string }
       output: NativeEditorResult
+    }
+    'nativeEditor.setupCacheWorkspace': {
+      output: { workspaceId: string }
     }
     'editor.cleanCache': {
       output: { removed: number; kept: number; errors: number }

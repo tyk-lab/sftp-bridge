@@ -1,9 +1,10 @@
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, rmdir, stat, unlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { assert, test } from 'orca/testing'
-import type { JsonValue } from 'orca/worker'
+import type { JsonValue, OrcaWorkerApi } from 'orca/worker'
+import { setupCacheWorkspace } from '../src/worker/cache-workspace.ts'
 import { EditCache, EDIT_CACHE_TTL_MS, type EditCacheOptions } from '../src/worker/edit-cache.ts'
 import { cacheRelativePath, findCacheWorkspace } from '../src/worker/edit-cache-files.ts'
 
@@ -44,6 +45,88 @@ test('edit cache maps SFTP paths safely and matches only a local folder workspac
     { ...folder, hostId: null }
   ]), 'folder:cache')
 })
+
+test('native editor setup creates a custom cache folder, registers it once, and waits for workspace.list', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'sftp-edit-setup-test-'))
+  const cache = join(root, '自定义 cache')
+  let registrations = 0
+  let queries = 0
+  const workspace = { id: 'cache', kind: 'folder', path: cache, hostId: null }
+  const host = {
+    has: (method: string) => method === 'workspace.list',
+    call: async () => ({ workspaces: ++queries >= 3 ? [workspace] : [] })
+  } as unknown as OrcaWorkerApi['host']
+  const register = async (path: string) => {
+    assert.equal(path, cache)
+    assert.equal((await stat(path)).isDirectory(), true)
+    registrations++
+  }
+  try {
+    assert.deepEqual(await setupCacheWorkspace(host, cache, register, async () => {}), { workspaceId: 'cache' })
+    assert.equal(queries, 3)
+    assert.deepEqual(await setupCacheWorkspace(host, cache, register, async () => {}), { workspaceId: 'cache' })
+    assert.equal(registrations, 1)
+  } finally {
+    await rmdir(cache).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error
+    })
+    await rmdir(root)
+  }
+})
+
+test('native editor setup reports the CLI error or missing workspace in Chinese', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'sftp-edit-setup-test-'))
+  const host = {
+    has: () => true,
+    call: async () => ({ workspaces: [] })
+  } as unknown as OrcaWorkerApi['host']
+  const immediate = async () => {}
+  try {
+    await assert.rejects(() => setupCacheWorkspace(host, root, async () => {
+      throw new Error('orca offline')
+    }, immediate), /配置编辑缓存工作区失败：orca offline/)
+    await assert.rejects(() => setupCacheWorkspace(host, root, immediate, immediate), /工作区列表尚未出现/)
+  } finally {
+    await rmdir(root)
+  }
+})
+
+if (process.platform === 'win32') {
+  test('native editor setup passes a custom path with spaces through an Orca .cmd launcher', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'sftp-edit-cli-test-'))
+    const cache = join(root, '自定义 cache')
+    const launcher = join(root, 'orca test.cmd')
+    const marker = join(cache, 'registered')
+    const previous = process.env.ORCA_CLI_COMMAND
+    const workspace = { id: 'local:cache', kind: 'folder', path: cache, hostId: null }
+    const host = {
+      has: () => true,
+      call: async () => ({
+        workspaces: await stat(marker).then(() => [workspace], () => [])
+      })
+    } as unknown as OrcaWorkerApi['host']
+    try {
+      await writeFile(launcher, [
+        '@echo off',
+        'if not "%~1 %~2 %~3 %~5 %~6 %~7 %~8"=="repo add --path --kind folder --environment local" exit /b 1',
+        'if not exist "%~4\\" exit /b 2',
+        'echo registered>"%~4\\registered"',
+        ''
+      ].join('\r\n'), { flag: 'wx' })
+      process.env.ORCA_CLI_COMMAND = launcher
+      assert.deepEqual(await setupCacheWorkspace(host, cache), { workspaceId: 'local:cache' })
+    } finally {
+      if (previous === undefined) delete process.env.ORCA_CLI_COMMAND
+      else process.env.ORCA_CLI_COMMAND = previous
+      await unlink(marker).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error
+      })
+      await unlink(launcher)
+      await rmdir(cache)
+      await rmdir(root)
+    }
+  })
+}
 
 test('edit cache debounces atomic saves, retains failed uploads across restart, and retries by host', async () => {
   const root = await mkdtemp(join(tmpdir(), 'sftp-edit-cache-test-'))
