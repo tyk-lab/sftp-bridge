@@ -43,6 +43,8 @@ export function Icon({
     | 'chevron-up'
     | 'image'
     | 'terminal'
+    | 'terminal-prompt'
+    | 'terminal-badge'
     | 'arrows-up-down'
     | 'crosshair'
     | 'zap'
@@ -340,9 +342,24 @@ export function Icon({
       )
     case 'terminal':
       return (
-        <svg {...common} stroke="#fbbf24">
+        <svg {...common} stroke={color || '#d97706'} strokeWidth={2}>
           <polyline points="4 17 10 11 4 5" />
           <line x1="12" y1="19" x2="20" y2="19" />
+        </svg>
+      )
+    case 'terminal-prompt':
+      return (
+        <svg {...common} strokeWidth={2.6}>
+          <polyline points="5 7 10.5 12 5 17" />
+          <line class="terminal-cursor" x1="13.5" y1="17" x2="19.5" y2="17" />
+        </svg>
+      )
+    case 'terminal-badge':
+      return (
+        <svg {...common} stroke="none">
+          <rect x="1.5" y="3" width="21" height="18" rx="4.5" fill="#1b2230" stroke="#64748b" stroke-width="1.2" />
+          <polyline points="6.5 8.5 10.5 12 6.5 15.5" stroke="#4ade80" stroke-width="2.4" />
+          <line x1="12.5" y1="15.5" x2="17.5" y2="15.5" stroke="#f8fafc" stroke-width="2.4" />
         </svg>
       )
     case 'arrows-up-down':

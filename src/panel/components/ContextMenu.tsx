@@ -244,7 +244,7 @@ export function ContextMenu({
           }
         >
           <span class="ctx-item-left">
-            <Icon name="terminal" size={13} /> {t('ctx.openTerminalHere')}
+            <Icon name="terminal-badge" size={14} /> {t('ctx.openTerminalHere')}
           </span>
         </button>
       )}

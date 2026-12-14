@@ -580,8 +580,13 @@ export function FilePane(props: FilePaneProps) {
           </div>
 
           {props.onOpenTerminal && (
-            <button class="icon-btn" title={t('pane.openTerminal')} onClick={props.onOpenTerminal}>
-              <Icon name="terminal" size={13} />
+            <button
+              class="icon-btn terminal-btn"
+              title={t('pane.openTerminal')}
+              aria-label={t('pane.openTerminal')}
+              onClick={props.onOpenTerminal}
+            >
+              <Icon name="terminal-prompt" size={14} />
             </button>
           )}
           {props.narrow && (
