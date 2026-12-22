@@ -36,17 +36,25 @@ import {
   getLocalHome,
   listLocalDir,
   mkdirLocal,
+  pickLocalDirectory,
+  pickLocalEntries,
   readLocalBytes,
   readLocalImage,
   readLocalText,
   renameLocal,
+  revealLocalPath,
   searchLocalRecursive,
   startLocalTail,
   writeLocalText
 } from './local-fs.ts'
 import { NativeEditor } from './native-editor.ts'
 import { type RemoteTransport, SFTP_OPEN_FLAGS, SshSftpTransport } from './ssh-sftp-client.ts'
-import { hostSecretKey, openSshTerminal, terminalPasswordKey } from './ssh-terminal.ts'
+import {
+  createSshTerminalTracker,
+  hostSecretKey,
+  openSshTerminal,
+  terminalPasswordKey
+} from './ssh-terminal.ts'
 import { TransferManager } from './transfer-manager.ts'
 import type { TailHandle } from './transport-types.ts'
 
@@ -81,6 +89,7 @@ const activeTails = new Map<string, { stop: () => void }>()
 export default function activate(orca: OrcaWorkerApi): void {
   const terminalLifetime = new AbortController()
   activeTerminalLifetime = terminalLifetime
+  const sshTerminals = createSshTerminalTracker()
   const transports = new Map<string, RemoteTransport>()
   activeTransportsRef = transports
   const hostStates = new Map<string, HostSftpState>()
@@ -680,6 +689,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const hosts = await refreshHosts()
     post('hosts.updated', { hosts })
     await nativeEditor.clean({ hostId })
+    await sshTerminals.close(orca, hostId)
     return { hosts }
   })
 
@@ -808,6 +818,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     post('connection.updated', connectionStatus)
     updateStatusBar(transferManager.getSnapshot())
     await nativeEditor.clean({ hostId: targetId })
+    await sshTerminals.close(orca, targetId)
     return { connection: connectionStatus, hostStates: getHostStatesSnapshot() }
   })
 
@@ -871,6 +882,21 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
     const transport = await resolveActiveTransport(hostId)
     return transport.searchRecursive(rootPath, query, maxResults)
+  })
+
+  handle('fs.pickLocalDirectory', async (input) => {
+    const path = await pickLocalDirectory(input)
+    return { path }
+  })
+
+  handle('fs.pickLocalEntries', async (input) => {
+    const entries = await pickLocalEntries(input)
+    return { entries }
+  })
+
+  handle('fs.revealLocalPath', async ({ path, isDirectory }) => {
+    await revealLocalPath(path, isDirectory)
+    return { ok: true as const }
   })
 
   handle('fs.uploadChunkInit', async ({ hostId, targetDir, name, backupBeforeOverwrite }) => {
@@ -1037,7 +1063,15 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (!cachedHosts.length) await refreshHosts()
     const profile = cachedHosts.find((h) => h.id === hostId)
     if (!profile) throw new Error('未找到该远程主机，请刷新主机列表后重试。')
-    return openSshTerminal(orca, profile, { path, credentials, signal: terminalLifetime.signal })
+    const result = await openSshTerminal(orca, profile, {
+      path,
+      credentials,
+      signal: terminalLifetime.signal
+    })
+    if (result.kind === 'opened') {
+      sshTerminals.track(profile.id, result.terminalId)
+    }
+    return result
   })
 
   handle('editor.openRemote', async ({ path, hostId }) => {
@@ -1076,6 +1110,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       targetSide === 'remote' ? await resolveActiveTransport(targetHostId || hostId) : null
     const dirNamesCache = new Map<string, Set<string>>()
 
+    const caseInsensitive = targetSide === 'local' && process.platform === 'win32'
     const getExistingNames = async (dir: string): Promise<Set<string>> => {
       const cached = dirNamesCache.get(dir)
       if (cached) return cached
@@ -1083,7 +1118,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       try {
         if (targetSide === 'local') {
           const list = await readdir(dir)
-          for (const n of list) names.add(n)
+          for (const n of list) names.add(caseInsensitive ? n.toLowerCase() : n)
         } else if (targetTransport) {
           const { entries } = await targetTransport.listDir(dir)
           for (const e of entries) names.add(e.name)
@@ -1097,7 +1132,7 @@ export default function activate(orca: OrcaWorkerApi): void {
 
     for (const item of items) {
       const existingNames = await getExistingNames(item.targetDir)
-      if (!existingNames.has(item.name)) continue
+      if (!existingNames.has(caseInsensitive ? item.name.toLowerCase() : item.name)) continue
 
       const targetPath =
         targetSide === 'remote'

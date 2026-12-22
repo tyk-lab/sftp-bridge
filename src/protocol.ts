@@ -102,6 +102,18 @@ declare module 'orca' {
       input: { side: Side; rootPath: string; query: string; hostId?: string; maxResults?: number }
       output: { results: SearchResultEntry[]; truncated: boolean }
     }
+    'fs.pickLocalDirectory': {
+      input: { initialPath?: string; title?: string }
+      output: { path: string | null }
+    }
+    'fs.pickLocalEntries': {
+      input: { mode: 'files' | 'directory'; initialPath?: string; title?: string }
+      output: { entries: FileEntry[] }
+    }
+    'fs.revealLocalPath': {
+      input: { path: string; isDirectory?: boolean }
+      output: { ok: true }
+    }
 
     // Finder / browser-file chunked upload (works even when isolated iframe strips File.path)
     'fs.uploadChunkInit': {

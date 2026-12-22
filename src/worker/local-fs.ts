@@ -289,3 +289,383 @@ export function startLocalTail(
     }
   }
 }
+
+export function resolveRevealCommand(
+  targetPath: string,
+  targetKind: 'directory' | 'file',
+  platform: NodeJS.Platform = process.platform
+): { command: string; args: string[] } {
+  if (platform === 'win32') {
+    return {
+      command: 'explorer.exe',
+      args: targetKind === 'directory' ? [targetPath] : [`/select,${targetPath}`]
+    }
+  }
+  if (platform === 'darwin') {
+    return {
+      command: 'open',
+      args: targetKind === 'directory' ? [targetPath] : ['-R', targetPath]
+    }
+  }
+  return {
+    command: 'xdg-open',
+    args: [targetKind === 'directory' ? targetPath : dirname(targetPath)]
+  }
+}
+
+export async function revealLocalPath(targetPath: string, isDirectoryHint?: boolean): Promise<void> {
+  if (!targetPath || !targetPath.trim()) {
+    throw new Error('本地路径为空，无法打开文件夹。')
+  }
+  const resolved = resolve(targetPath)
+  let openTarget = resolved
+  let targetKind: 'directory' | 'file' = isDirectoryHint ? 'directory' : 'file'
+
+  try {
+    const st = await stat(resolved)
+    targetKind = st.isDirectory() ? 'directory' : 'file'
+  } catch {
+    const parent = dirname(resolved)
+    try {
+      const parentStat = await stat(parent)
+      if (!parentStat.isDirectory()) {
+        throw new Error('目标路径不存在。')
+      }
+      openTarget = parent
+      targetKind = 'directory'
+    } catch {
+      throw new Error(`目标路径不存在：${resolved}`)
+    }
+  }
+
+  const { command, args } = resolveRevealCommand(openTarget, targetKind)
+  const child = spawn(command, args, {
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: false
+  })
+  child.unref()
+}
+
+async function pickWin32Directories(options: {
+  initialPath: string
+  title: string
+  multiselect: boolean
+}): Promise<string[]> {
+  const wpfScript = [
+    '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
+    'Add-Type -AssemblyName PresentationFramework',
+    '$dialog = New-Object Microsoft.Win32.OpenFolderDialog',
+    '$dialog.Title = $env:SFTP_PICK_TITLE',
+    `$dialog.Multiselect = ${options.multiselect ? '$true' : '$false'}`,
+    'if ($env:SFTP_PICK_INITIAL_PATH -and (Test-Path -LiteralPath $env:SFTP_PICK_INITIAL_PATH -PathType Container)) {',
+    '  $dialog.InitialDirectory = $env:SFTP_PICK_INITIAL_PATH',
+    '}',
+    'if ($dialog.ShowDialog() -eq $true) {',
+    options.multiselect
+      ? '  if ($dialog.FolderNames) { [Console]::Out.Write(($dialog.FolderNames -join "`n")) }'
+      : '  if ($dialog.FolderName) { [Console]::Out.Write($dialog.FolderName) }',
+    '}'
+  ].join('\n')
+
+  const env = {
+    ...process.env,
+    SFTP_PICK_INITIAL_PATH: options.initialPath,
+    SFTP_PICK_TITLE: options.title
+  }
+
+  try {
+    const { stdout } = await execFileAsync(
+      'pwsh.exe',
+      ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-STA', '-Command', wpfScript],
+      { env, windowsHide: true, timeout: 115_000 }
+    )
+    return stdout
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+  } catch (err) {
+    const code = (err as { code?: string } | null)?.code
+    if (code !== 'ENOENT') throw err
+  }
+
+  // Fallback for Windows machines without PowerShell 7 (pwsh.exe)
+  const fallbackScript = [
+    '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
+    'Add-Type -AssemblyName System.Windows.Forms',
+    '[System.Windows.Forms.Application]::EnableVisualStyles()',
+    '$owner = New-Object System.Windows.Forms.Form',
+    '$owner.TopMost = $true',
+    '$owner.ShowInTaskbar = $false',
+    '$owner.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen',
+    '$dialog = New-Object System.Windows.Forms.FolderBrowserDialog',
+    '$dialog.Description = $env:SFTP_PICK_TITLE',
+    '$dialog.UseDescriptionForTitle = $true',
+    '$dialog.ShowNewFolderButton = $true',
+    'if ($env:SFTP_PICK_INITIAL_PATH -and (Test-Path -LiteralPath $env:SFTP_PICK_INITIAL_PATH -PathType Container)) {',
+    '  $dialog.SelectedPath = $env:SFTP_PICK_INITIAL_PATH',
+    '}',
+    '$result = $dialog.ShowDialog($owner)',
+    '$owner.Dispose()',
+    'if ($result -eq [System.Windows.Forms.DialogResult]::OK -and $dialog.SelectedPath) {',
+    '  [Console]::Out.Write($dialog.SelectedPath)',
+    '}'
+  ].join('\n')
+  const { stdout } = await execFileAsync(
+    'powershell.exe',
+    ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-STA', '-Command', fallbackScript],
+    { env, windowsHide: true, timeout: 115_000 }
+  )
+  const selected = stdout.trim()
+  return selected ? [selected] : []
+}
+
+export async function pickLocalDirectories(options?: {
+  initialPath?: string
+  title?: string
+  multiselect?: boolean
+}): Promise<string[]> {
+  const initialPath = options?.initialPath?.trim() ? resolve(options.initialPath) : homedir()
+  const multiselect = Boolean(options?.multiselect)
+  const title = options?.title?.trim() || (multiselect ? '选择文件夹（可多选）' : '选择目标文件夹')
+
+  if (process.platform === 'win32') {
+    return pickWin32Directories({ initialPath, title, multiselect })
+  }
+
+  if (process.platform === 'darwin') {
+    const script = [
+      'on run argv',
+      '  set promptText to item 1 of argv',
+      '  set defaultDir to item 2 of argv',
+      '  try',
+      multiselect
+        ? '    set chosen to choose folder with prompt promptText default location (POSIX file defaultDir) with multiple selections allowed'
+        : '    set chosen to {choose folder with prompt promptText default location (POSIX file defaultDir)}',
+      '    set outLines to {}',
+      '    repeat with f in chosen',
+      '      set end of outLines to POSIX path of f',
+      '    end repeat',
+      "    set AppleScript's text item delimiters to linefeed",
+      '    return outLines as text',
+      '  on error number -128',
+      '    return ""',
+      '  end try',
+      'end run'
+    ].join('\n')
+    const { stdout } = await execFileAsync('osascript', ['-e', script, '--', title, initialPath], {
+      timeout: 115_000
+    })
+    return stdout
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .map((s) => (s === '/' ? '/' : s.replace(/\/+$/, '')))
+      .filter(Boolean)
+  }
+
+  try {
+    const args = ['--file-selection', '--directory', `--title=${title}`, `--filename=${initialPath}/`]
+    if (multiselect) args.push('--multiple', '--separator=\n')
+    const { stdout } = await execFileAsync('zenity', args, { timeout: 115_000 })
+    return stdout
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+  } catch (err) {
+    const code = (err as { code?: number | string } | null)?.code
+    if (code === 1) return []
+    try {
+      const { stdout } = await execFileAsync(
+        'kdialog',
+        ['--getexistingdirectory', initialPath, '--title', title],
+        { timeout: 115_000 }
+      )
+      const selected = stdout.trim()
+      return selected ? [selected] : []
+    } catch (err2) {
+      const code2 = (err2 as { code?: number | string } | null)?.code
+      if (code2 === 1) return []
+      throw new Error('无法打开系统文件夹选择器（需要 zenity 或 kdialog）。')
+    }
+  }
+}
+
+export async function pickLocalDirectory(options?: {
+  initialPath?: string
+  title?: string
+}): Promise<string | null> {
+  const dirs = await pickLocalDirectories({ ...options, multiselect: false })
+  return dirs[0] || null
+}
+
+export async function statLocalFileEntry(targetPath: string): Promise<FileEntry | null> {
+  const fullPath = resolve(targetPath)
+  try {
+    const lst = await lstat(fullPath)
+    const isSymlink = lst.isSymbolicLink()
+    let isDirectory = lst.isDirectory()
+    let size = lst.size
+    let mtimeMs = lst.mtimeMs
+    let mode = lst.mode
+
+    if (isSymlink) {
+      try {
+        const st = await stat(fullPath)
+        isDirectory = st.isDirectory()
+        size = st.size
+        mtimeMs = st.mtimeMs
+        mode = st.mode
+      } catch {
+        // Broken symlink: keep lstat values
+      }
+    }
+
+    const name = basename(fullPath) || fullPath
+    const archiveType = isDirectory ? null : detectArchiveType(name)
+    return {
+      name,
+      path: fullPath,
+      isDirectory,
+      isSymlink,
+      size: isDirectory ? 0 : size,
+      mtimeMs,
+      mode,
+      permissions: formatModeRwx(mode),
+      isHidden: name.startsWith('.'),
+      isArchive: archiveType !== null,
+      archiveType,
+      isEditableText: !isDirectory && isEditableTextFile(name),
+      isImage: !isDirectory && isPreviewableImage(name),
+      isLogFile: !isDirectory && isLogFilename(name),
+      isMarkdown: !isDirectory && isMarkdownFile(name)
+    }
+  } catch {
+    return null
+  }
+}
+
+export async function pickLocalFiles(options?: {
+  initialPath?: string
+  title?: string
+}): Promise<string[]> {
+  const initialPath = options?.initialPath?.trim() ? resolve(options.initialPath) : homedir()
+  const title = options?.title?.trim() || '选择要上传的文件（可多选）'
+
+  if (process.platform === 'win32') {
+    const psScript = [
+      '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
+      'Add-Type -AssemblyName System.Windows.Forms',
+      '[System.Windows.Forms.Application]::EnableVisualStyles()',
+      '$owner = New-Object System.Windows.Forms.Form',
+      '$owner.TopMost = $true',
+      '$owner.ShowInTaskbar = $false',
+      '$owner.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen',
+      '$dialog = New-Object System.Windows.Forms.OpenFileDialog',
+      '$dialog.Title = $env:SFTP_PICK_TITLE',
+      "$dialog.Filter = 'All Files (*.*)|*.*'",
+      '$dialog.Multiselect = $true',
+      '$dialog.CheckFileExists = $true',
+      'if ($env:SFTP_PICK_INITIAL_PATH -and (Test-Path -LiteralPath $env:SFTP_PICK_INITIAL_PATH -PathType Container)) {',
+      '  $dialog.InitialDirectory = $env:SFTP_PICK_INITIAL_PATH',
+      '}',
+      '$result = $dialog.ShowDialog($owner)',
+      '$owner.Dispose()',
+      'if ($result -eq [System.Windows.Forms.DialogResult]::OK -and $dialog.FileNames) {',
+      '  [Console]::Out.Write(($dialog.FileNames -join "`n"))',
+      '}'
+    ].join('\n')
+    const { stdout } = await execFileAsync(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-STA', '-Command', psScript],
+      {
+        env: {
+          ...process.env,
+          SFTP_PICK_INITIAL_PATH: initialPath,
+          SFTP_PICK_TITLE: title
+        },
+        windowsHide: true,
+        timeout: 115_000
+      }
+    )
+    return stdout
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+  }
+
+  if (process.platform === 'darwin') {
+    const script = [
+      'on run argv',
+      '  set promptText to item 1 of argv',
+      '  set defaultDir to item 2 of argv',
+      '  try',
+      '    set chosen to choose file with prompt promptText default location (POSIX file defaultDir) with multiple selections allowed',
+      '    set outLines to {}',
+      '    repeat with f in chosen',
+      '      set end of outLines to POSIX path of f',
+      '    end repeat',
+      '    set AppleScript\'s text item delimiters to linefeed',
+      '    return outLines as text',
+      '  on error number -128',
+      '    return ""',
+      '  end try',
+      'end run'
+    ].join('\n')
+    const { stdout } = await execFileAsync('osascript', ['-e', script, '--', title, initialPath], {
+      timeout: 115_000
+    })
+    return stdout
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+  }
+
+  try {
+    const { stdout } = await execFileAsync(
+      'zenity',
+      ['--file-selection', '--multiple', '--separator=\n', `--title=${title}`, `--filename=${initialPath}/`],
+      { timeout: 115_000 }
+    )
+    return stdout
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+  } catch (err) {
+    const code = (err as { code?: number | string } | null)?.code
+    if (code === 1) return []
+    try {
+      const { stdout } = await execFileAsync(
+        'kdialog',
+        ['--getopenfilename', initialPath, '--multiple', '--separate-output', '--title', title],
+        { timeout: 115_000 }
+      )
+      return stdout
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+    } catch (err2) {
+      const code2 = (err2 as { code?: number | string } | null)?.code
+      if (code2 === 1) return []
+      throw new Error('无法打开系统文件选择器（需要 zenity 或 kdialog）。')
+    }
+  }
+}
+
+export async function pickLocalEntries(options: {
+  mode: 'files' | 'directory'
+  initialPath?: string
+  title?: string
+}): Promise<FileEntry[]> {
+  let paths: string[] = []
+  if (options.mode === 'directory') {
+    paths = await pickLocalDirectories({
+      initialPath: options.initialPath,
+      title: options.title,
+      multiselect: true
+    })
+  } else {
+    paths = await pickLocalFiles({ initialPath: options.initialPath, title: options.title })
+  }
+  const entries = await Promise.all(paths.map((p) => statLocalFileEntry(p)))
+  return entries.filter((e): e is FileEntry => e !== null)
+}

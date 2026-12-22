@@ -268,3 +268,72 @@ test('terminal.openSsh reports a Chinese error without a local workspace or when
     await second.deactivate()
   }
 })
+
+test('connection.disconnect closes only the disconnected host SSH terminals and tolerates already-closed ones', async () => {
+  let seq = 0
+  const host = mockHost({
+    results: {
+      'workspace.list': { workspaces, truncated: false },
+      'statusBar.update': { ok: true },
+      'terminal.create': () => ({ terminalId: `term-${++seq}` }),
+      'terminal.focus': { focused: true },
+      'terminal.close': (params: { terminalId: string }) => {
+        if (params.terminalId === 'term-2') {
+          throw hostError('action_failed', 'terminal already closed')
+        }
+        return { closed: true }
+      }
+    }
+  })
+  const worker = await mountWorker(workerMod, { host })
+  try {
+    const hostA = (await worker.request('hosts.save', { ...manualHost, name: 'Host A', hostname: '10.0.1.1' })).host
+    const hostB = (await worker.request('hosts.save', { ...manualHost, name: 'Host B', hostname: '10.0.1.2' })).host
+
+    assert.equal((await worker.request('terminal.openSsh', { hostId: hostA.id })).kind, 'opened')
+    assert.equal((await worker.request('terminal.openSsh', { hostId: hostA.id })).kind, 'opened')
+    assert.equal((await worker.request('terminal.openSsh', { hostId: hostB.id })).kind, 'opened')
+
+    // Disconnect only hostA: term-1 and term-2 should be closed; term-3 (hostB) stays open.
+    await worker.request('connection.disconnect', { hostId: hostA.id })
+    assert.deepEqual(
+      (host.callsOf('terminal.close') as { terminalId: string }[]).map((c) => c.terminalId).sort(),
+      ['term-1', 'term-2']
+    )
+
+    // Disconnecting hostA again does not retry already-cleared terminal IDs.
+    await worker.request('connection.disconnect', { hostId: hostA.id })
+    assert.equal(host.callsOf('terminal.close').length, 2)
+
+    // Disconnect all closes remaining hostB terminal.
+    await worker.request('connection.disconnect', {})
+    assert.deepEqual(
+      (host.callsOf('terminal.close') as { terminalId: string }[]).map((c) => c.terminalId).sort(),
+      ['term-1', 'term-2', 'term-3']
+    )
+  } finally {
+    await worker.deactivate()
+  }
+})
+
+test('hosts.delete closes SSH terminals opened for the deleted host', async () => {
+  const host = mockHost({
+    results: {
+      'workspace.list': { workspaces, truncated: false },
+      'statusBar.update': { ok: true },
+      'terminal.create': { terminalId: 'term-del' },
+      'terminal.focus': { focused: true },
+      'terminal.close': { closed: true }
+    }
+  })
+  const worker = await mountWorker(workerMod, { host })
+  try {
+    const saved = await worker.request('hosts.save', manualHost)
+    assert.equal((await worker.request('terminal.openSsh', { hostId: saved.host.id })).kind, 'opened')
+
+    await worker.request('hosts.delete', { hostId: saved.host.id })
+    assert.deepEqual(host.callsOf('terminal.close'), [{ terminalId: 'term-del' }])
+  } finally {
+    await worker.deactivate()
+  }
+})

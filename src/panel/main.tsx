@@ -22,6 +22,7 @@ import type {
   SearchResultEntry,
   SshTerminalCredentials,
   TransferDirection,
+  TransferItem,
   TransferPriority,
   TransferSnapshot,
   WorkspaceHint
@@ -202,6 +203,8 @@ function App() {
   localHomeRef.current = localHome
   const remotePathsByHostRef = useRef<Record<string, string>>({})
   const lastLocalPathRef = useRef<string>('')
+  const lastDownloadDirRef = useRef<string>('')
+  const lastUploadDirRef = useRef<string>('')
 
   const getPane = useCallback(
     (paneId: PaneId): PaneState => (paneId === 'left' ? leftPaneRef.current : rightPaneRef.current),
@@ -844,7 +847,8 @@ function App() {
       entries: FileEntry[],
       priority: TransferPriority = 'normal',
       renameMap?: Record<string, string>,
-      backupBeforeOverwrite = false
+      backupBeforeOverwrite = false,
+      targetDirOverride?: string
     ) => {
       const srcPane = getPane(fromPane)
       const dstPane = getPane(otherPaneId(fromPane))
@@ -862,7 +866,7 @@ function App() {
       }
       if (!entries.length) return
 
-      const targetDir = dstPane.path || dstPane.homePath || '.'
+      const targetDir = targetDirOverride || dstPane.path || dstPane.homePath || '.'
       const sourceHostId = srcEp.kind === 'remote' ? srcEp.hostId : undefined
       const targetHostId = dstEp.kind === 'remote' ? dstEp.hostId : undefined
       const primaryHostId = targetHostId || sourceHostId
@@ -905,7 +909,12 @@ function App() {
   )
 
   const enqueueTransfer = useCallback(
-    async (fromPane: PaneId, entries: FileEntry[], priority: TransferPriority = 'normal') => {
+    async (
+      fromPane: PaneId,
+      entries: FileEntry[],
+      priority: TransferPriority = 'normal',
+      options?: { targetDirOverride?: string; pickLocalTarget?: boolean }
+    ) => {
       const srcPane = getPane(fromPane)
       const dstPane = getPane(otherPaneId(fromPane))
       const srcEp = srcPane.endpoint
@@ -922,7 +931,28 @@ function App() {
       }
       if (!entries.length) return
 
-      const targetDir = dstPane.path || dstPane.homePath || '.'
+      let targetDirOverride = options?.targetDirOverride
+      if (direction === 'download' && options?.pickLocalTarget && !targetDirOverride) {
+        try {
+          const picked = await requestWorker(
+            'fs.pickLocalDirectory',
+            {
+              initialPath:
+                lastDownloadDirRef.current || dstPane.path || dstPane.homePath || localHomeRef.current,
+              title: t('tx.pickDownloadDirTitle')
+            },
+            { timeoutMs: 120_000 }
+          )
+          if (!picked.path) return
+          lastDownloadDirRef.current = picked.path
+          targetDirOverride = picked.path
+        } catch (err) {
+          notify(err instanceof Error ? err.message : String(err), true)
+          return
+        }
+      }
+
+      const targetDir = targetDirOverride || dstPane.path || dstPane.homePath || '.'
       const sourceHostId = srcEp.kind === 'remote' ? srcEp.hostId : undefined
       const targetHostId = dstEp.kind === 'remote' ? dstEp.hostId : undefined
       const primaryHostId = targetHostId || sourceHostId
@@ -953,16 +983,153 @@ function App() {
             targetLabel: getEndpointTitle(dstEp),
             entries,
             conflicts: check.conflicts,
-            priority
+            priority,
+            targetDirOverride
           })
           return
         }
-        await dispatchEnqueue(fromPane, entries, priority)
+        await dispatchEnqueue(fromPane, entries, priority, undefined, false, targetDirOverride)
       } catch (err) {
         notify(err instanceof Error ? err.message : String(err), true)
       }
     },
     [computeDirection, dispatchEnqueue, getEndpointTitle, getPane, isEndpointConnected, notify]
+  )
+
+  const handleOpenLocalTransferPath = useCallback(
+    async (item: TransferItem) => {
+      try {
+        await requestWorker('fs.revealLocalPath', {
+          path: item.targetPath,
+          isDirectory: item.isDirectory
+        })
+      } catch (err) {
+        notify(err instanceof Error ? err.message : String(err), true)
+      }
+    },
+    [notify]
+  )
+
+  const dispatchLocalUploadToPane = useCallback(
+    async (
+      targetPaneId: PaneId,
+      entries: FileEntry[],
+      priority: TransferPriority = 'normal',
+      renameMap?: Record<string, string>,
+      backupBeforeOverwrite = false
+    ) => {
+      const targetPane = getPane(targetPaneId)
+      const dstEp = targetPane.endpoint
+      if (!dstEp || dstEp.kind !== 'remote' || !isEndpointConnected(dstEp)) {
+        notify(t('notify.connectFirst'), true)
+        return
+      }
+      if (!entries.length) return
+
+      const targetDir = targetPane.path || targetPane.homePath || '.'
+      try {
+        const res = await requestWorker('transfers.enqueue', {
+          hostId: dstEp.hostId,
+          direction: 'upload',
+          sourceSide: 'local',
+          targetSide: 'remote',
+          targetHostId: dstEp.hostId,
+          priority,
+          items: entries.map((e) => ({
+            sourcePath: e.path,
+            targetDir,
+            isDirectory: e.isDirectory,
+            name: e.name,
+            targetName: renameMap?.[e.path],
+            backupBeforeOverwrite,
+            size: e.size
+          }))
+        })
+        setTransfers(res.snapshot)
+        if (layout === 'split') {
+          setDrawerOpen(true)
+        }
+        notify(t('notify.enqueued', { count: entries.length, dir: t('dir.upload') }))
+      } catch (err) {
+        notify(err instanceof Error ? err.message : String(err), true)
+      }
+    },
+    [getPane, isEndpointConnected, layout, notify]
+  )
+
+  const pickAndUploadLocalEntries = useCallback(
+    async (targetPaneId: PaneId, mode: 'files' | 'directory') => {
+      const targetPane = getPane(targetPaneId)
+      const dstEp = targetPane.endpoint
+      if (!dstEp || dstEp.kind !== 'remote' || !isEndpointConnected(dstEp)) {
+        notify(t('notify.connectFirst'), true)
+        return
+      }
+
+      let entries: FileEntry[]
+      try {
+        const picked = await requestWorker(
+          'fs.pickLocalEntries',
+          {
+            mode,
+            initialPath: lastUploadDirRef.current || lastLocalPathRef.current || localHomeRef.current,
+            title: mode === 'directory' ? t('tx.pickUploadFolderTitle') : t('tx.pickUploadFilesTitle')
+          },
+          { timeoutMs: 120_000 }
+        )
+        entries = picked.entries
+      } catch (err) {
+        notify(err instanceof Error ? err.message : String(err), true)
+        return
+      }
+      if (!entries.length) return
+
+      const first = entries[0]
+      const normalized = first.path.replace(/\\/g, '/')
+      const slashIdx = normalized.lastIndexOf('/')
+      lastUploadDirRef.current = first.isDirectory
+        ? first.path
+        : slashIdx > 0
+          ? first.path.slice(0, slashIdx)
+          : first.path
+
+      const targetDir = targetPane.path || targetPane.homePath || '.'
+      try {
+        const check = await requestWorker('transfers.checkConflicts', {
+          hostId: dstEp.hostId,
+          direction: 'upload',
+          sourceSide: 'local',
+          targetSide: 'remote',
+          targetHostId: dstEp.hostId,
+          items: entries.map((e) => ({
+            sourcePath: e.path,
+            targetDir,
+            isDirectory: e.isDirectory,
+            name: e.name,
+            size: e.size,
+            mtimeMs: e.mtimeMs
+          }))
+        })
+        if (check.conflicts.length > 0) {
+          setModal({
+            kind: 'conflict',
+            fromPane: otherPaneId(targetPaneId),
+            direction: 'upload',
+            sourceLabel: t('common.local'),
+            targetLabel: getEndpointTitle(dstEp),
+            entries,
+            conflicts: check.conflicts,
+            priority: 'normal',
+            uploadTargetPane: targetPaneId
+          })
+          return
+        }
+        await dispatchLocalUploadToPane(targetPaneId, entries, 'normal')
+      } catch (err) {
+        notify(err instanceof Error ? err.message : String(err), true)
+      }
+    },
+    [dispatchLocalUploadToPane, getEndpointTitle, getPane, isEndpointConnected, notify]
   )
 
   const uploadExternalFinderFiles = useCallback(
@@ -1249,7 +1416,10 @@ function App() {
       void navigatePane(paneId, entry.path, { kind: 'enter', name: entry.name })
     },
     onTransfer: (paneId: PaneId, entries: FileEntry[], priority: 'high' | 'normal' = 'normal') => {
-      void enqueueTransfer(paneId, entries, priority)
+      void enqueueTransfer(paneId, entries, priority, { pickLocalTarget: true })
+    },
+    onUploadFromLocal: (paneId: PaneId, mode: 'files' | 'directory') => {
+      void pickAndUploadLocalEntries(paneId, mode)
     },
     onEdit: (paneId: PaneId, entry: FileEntry, forceText = false) => {
       void openEditorForEntry(paneId, entry, forceText)
@@ -1420,6 +1590,9 @@ function App() {
         onDeleteSelected={
           canDeleteFromList ? (entries) => contextCallbacks.onDelete(paneId, entries) : undefined
         }
+        onRenameSelected={
+          canDeleteFromList ? (entry) => contextCallbacks.onRename(paneId, entry) : undefined
+        }
         onContextMenu={(e, entries) =>
           setContextMenu({
             x: e.clientX,
@@ -1428,10 +1601,16 @@ function App() {
             transferLabel,
             transferIcon,
             entries,
-            canOpenTerminal: side === 'remote' && connected
+            canOpenTerminal: side === 'remote' && connected,
+            canUploadFromLocal: side === 'remote' && connected
           })
         }
-        onTransferSelected={(entries) => void enqueueTransfer(paneId, entries)}
+        onTransferSelected={(entries) => void enqueueTransfer(paneId, entries, 'normal', { pickLocalTarget: true })}
+        onUploadFromLocal={
+          side === 'remote' && connected
+            ? (mode) => void pickAndUploadLocalEntries(paneId, mode)
+            : undefined
+        }
         onDropFromOtherPane={(entries) => void enqueueTransfer(otherId, entries)}
         onDropExternalFiles={
           side === 'remote' ? (files) => void uploadExternalFinderFiles(paneId, files) : undefined
@@ -1739,6 +1918,7 @@ function App() {
                 onAction={(a, id) => void handleTransferAction(a, id)}
                 onSetPriority={(id, p) => void handleSetPriority(id, p)}
                 onReorder={(id, m) => void handleReorder(id, m)}
+                onOpenLocalPath={(item) => void handleOpenLocalTransferPath(item)}
               />
             )}
           </div>
@@ -1794,6 +1974,7 @@ function App() {
                   onAction={(a, id) => void handleTransferAction(a, id)}
                   onSetPriority={(id, p) => void handleSetPriority(id, p)}
                   onReorder={(id, m) => void handleReorder(id, m)}
+                  onOpenLocalPath={(item) => void handleOpenLocalTransferPath(item)}
                 />
               </div>
             )}
@@ -1893,7 +2074,7 @@ function App() {
                 isEditableText: false,
                 isImage: true
               }
-            ])
+            ], 'normal', { pickLocalTarget: true })
           }}
           onClose={() => setPreviewState(null)}
         />
@@ -2018,7 +2199,9 @@ function App() {
           label={t('modal.newName')}
           initialValue={modal.entry.name}
           confirmLabel={t('modal.rename')}
+          selectMode={modal.entry.isDirectory ? 'all' : 'filename'}
           onConfirm={async (newName) => {
+            if (newName === modal.entry.name) return
             const pane = getPane(modal.paneId)
             if (!pane.endpoint) return
             await requestWorker('fs.rename', {
@@ -2107,6 +2290,19 @@ function App() {
           totalCount={modal.entries.length}
           conflicts={modal.conflicts}
           onRequestDiff={(conflict) => {
+            if (modal.uploadTargetPane) {
+              const dstEp = getPane(modal.uploadTargetPane).endpoint
+              const targetHostId = dstEp?.kind === 'remote' ? dstEp.hostId : undefined
+              return requestWorker('transfers.diffConflict', {
+                hostId: targetHostId || connection.hostId || undefined,
+                direction: 'upload',
+                sourceSide: 'local',
+                targetSide: 'remote',
+                targetHostId,
+                sourcePath: conflict.sourcePath,
+                targetPath: conflict.targetPath
+              })
+            }
             const srcEp = getPane(modal.fromPane).endpoint
             const dstEp = getPane(otherPaneId(modal.fromPane)).endpoint
             const sourceHostId = srcEp?.kind === 'remote' ? srcEp.hostId : undefined
@@ -2123,22 +2319,61 @@ function App() {
             })
           }}
           onOverwrite={async (backupBeforeOverwrite) => {
+            if (modal.uploadTargetPane) {
+              await dispatchLocalUploadToPane(
+                modal.uploadTargetPane,
+                modal.entries,
+                modal.priority,
+                undefined,
+                backupBeforeOverwrite
+              )
+              return
+            }
             await dispatchEnqueue(
               modal.fromPane,
               modal.entries,
               modal.priority,
               undefined,
-              backupBeforeOverwrite
+              backupBeforeOverwrite,
+              modal.targetDirOverride
             )
           }}
           onRename={async (customNames) => {
-            await dispatchEnqueue(modal.fromPane, modal.entries, modal.priority, customNames, false)
+            if (modal.uploadTargetPane) {
+              await dispatchLocalUploadToPane(
+                modal.uploadTargetPane,
+                modal.entries,
+                modal.priority,
+                customNames,
+                false
+              )
+              return
+            }
+            await dispatchEnqueue(
+              modal.fromPane,
+              modal.entries,
+              modal.priority,
+              customNames,
+              false,
+              modal.targetDirOverride
+            )
           }}
           onSkip={async () => {
             const conflictSet = new Set(modal.conflicts.map((c) => c.sourcePath))
             const nonConflicting = modal.entries.filter((e) => !conflictSet.has(e.path))
             if (nonConflicting.length > 0) {
-              await dispatchEnqueue(modal.fromPane, nonConflicting, modal.priority)
+              if (modal.uploadTargetPane) {
+                await dispatchLocalUploadToPane(modal.uploadTargetPane, nonConflicting, modal.priority)
+                return
+              }
+              await dispatchEnqueue(
+                modal.fromPane,
+                nonConflicting,
+                modal.priority,
+                undefined,
+                false,
+                modal.targetDirOverride
+              )
             }
           }}
           onClose={() => setModal(null)}

@@ -34,6 +34,8 @@ export type ModalState =
       entries: FileEntry[]
       conflicts: TransferConflict[]
       priority: TransferPriority
+      targetDirOverride?: string
+      uploadTargetPane?: PaneId
     }
 
 export function HostModal({
@@ -234,6 +236,7 @@ export function PromptModal({
   initialValue,
   placeholder,
   confirmLabel,
+  selectMode,
   onConfirm,
   onClose
 }: {
@@ -243,12 +246,39 @@ export function PromptModal({
   initialValue?: string
   placeholder?: string
   confirmLabel: string
+  selectMode?: 'all' | 'filename'
   onConfirm: (value: string) => Promise<void>
   onClose: () => void
 }) {
   const [value, setValue] = useState(initialValue || '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busy) {
+        e.preventDefault()
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [busy, onClose])
+
+  useEffect(() => {
+    const input = inputRef.current
+    if (!input) return
+    input.focus()
+    if (!selectMode || !input.value) return
+    if (selectMode === 'filename') {
+      const dotIdx = input.value.lastIndexOf('.')
+      // 点开头隐藏文件（如 .env）无主干名，选中全名；普通文件选中扩展名前部分
+      input.setSelectionRange(0, dotIdx > 0 ? dotIdx : input.value.length)
+    } else {
+      input.select()
+    }
+  }, [selectMode])
 
   const submit = async (e: Event) => {
     e.preventDefault()
@@ -281,6 +311,7 @@ export function PromptModal({
         <div class="field">
           <label>{label}</label>
           <input
+            ref={inputRef}
             value={value}
             placeholder={placeholder}
             autoFocus

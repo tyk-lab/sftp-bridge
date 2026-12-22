@@ -293,3 +293,57 @@ export async function openSshTerminal(
   }
   return { kind: 'opened', terminalId, focused }
 }
+
+export interface SshTerminalTracker {
+  track(hostId: string, terminalId: string): void
+  close(orca: Pick<OrcaWorkerApi, 'host' | 'log'>, hostId?: string): Promise<number>
+}
+
+export function createSshTerminalTracker(): SshTerminalTracker {
+  const byHost = new Map<string, Set<string>>()
+
+  return {
+    track(hostId: string, terminalId: string) {
+      let ids = byHost.get(hostId)
+      if (!ids) {
+        ids = new Set()
+        byHost.set(hostId, ids)
+      }
+      ids.add(terminalId)
+    },
+
+    async close(orca: Pick<OrcaWorkerApi, 'host' | 'log'>, hostId?: string): Promise<number> {
+      const terminalIds: string[] = []
+      if (hostId) {
+        const ids = byHost.get(hostId)
+        if (ids) {
+          terminalIds.push(...ids)
+          byHost.delete(hostId)
+        }
+      } else {
+        for (const ids of byHost.values()) {
+          terminalIds.push(...ids)
+        }
+        byHost.clear()
+      }
+
+      if (terminalIds.length === 0 || !orca.host.has('terminal.close')) {
+        return 0
+      }
+
+      let closed = 0
+      await Promise.all(
+        terminalIds.map(async (terminalId) => {
+          try {
+            await orca.host.call('terminal.close', { terminalId })
+            closed++
+          } catch (error) {
+            // 终端可能已被用户手动关闭，记录日志但不阻断断开流程
+            orca.log(`关闭 SSH 终端 ${terminalId} 失败：${errorText(error)}`)
+          }
+        })
+      )
+      return closed
+    }
+  }
+}

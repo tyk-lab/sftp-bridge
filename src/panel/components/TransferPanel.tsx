@@ -11,6 +11,7 @@ export interface TransferPanelProps {
   ) => void
   onSetPriority: (transferId: string, priority: TransferPriority) => void
   onReorder: (transferId: string, move: 'top' | 'up' | 'down' | 'bottom') => void
+  onOpenLocalPath?: (item: TransferItem) => void
 }
 
 function statusLabel(status: TransferItem['status']): string {
@@ -30,7 +31,7 @@ function statusLabel(status: TransferItem['status']): string {
   }
 }
 
-export function TransferPanel({ snapshot, onAction, onSetPriority, onReorder }: TransferPanelProps) {
+export function TransferPanel({ snapshot, onAction, onSetPriority, onReorder, onOpenLocalPath }: TransferPanelProps) {
   const hasRunningOrQueued = snapshot.activeCount + snapshot.queuedCount > 0
   const hasPaused = snapshot.pausedCount > 0
   const hasCompleted = snapshot.items.some((i) => i.status === 'completed' || i.status === 'cancelled')
@@ -191,6 +192,15 @@ export function TransferPanel({ snapshot, onAction, onSetPriority, onReorder }: 
                         onClick={() => onAction('cancel', item.id)}
                       >
                         <Icon name="stop" size={11} /> {t('tx.stop')}
+                      </button>
+                    )}
+                    {!canStop && item.direction === 'download' && item.status === 'completed' && onOpenLocalPath && (
+                      <button
+                        class="btn xs"
+                        title={t('tx.openFolderTitle')}
+                        onClick={() => onOpenLocalPath(item)}
+                      >
+                        <Icon name="folder" size={11} /> {t('tx.openFolder')}
                       </button>
                     )}
                     {!canStop && (

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { formatBytes, formatTimestamp, posixDirname } from '../../shared/file-utils.ts'
 import { deduplicateHostsForDisplay } from '../../shared/host-display.ts'
-import { handleFileListDeleteKey } from '../file-list-interactions.ts'
+import { handleFileListDeleteKey, handleFileListRenameKey } from '../file-list-interactions.ts'
 import type {
   BookmarkEntry,
   FileEntry,
@@ -50,8 +50,10 @@ export interface FilePaneProps {
   onSelectChange: (next: Set<string>) => void
   onOpenEntry: (entry: FileEntry) => void
   onDeleteSelected?: (entries: FileEntry[]) => void
+  onRenameSelected?: (entry: FileEntry) => void
   onContextMenu: (e: MouseEvent, entries: FileEntry[]) => void
   onTransferSelected: (entries: FileEntry[]) => void
+  onUploadFromLocal?: (mode: 'files' | 'directory') => void
   onDropFromOtherPane: (entries: FileEntry[]) => void
   onDropExternalFiles?: (files: FileList) => void
   onRecursiveSearch: (query: string) => Promise<{ results: SearchResultEntry[]; truncated: boolean }>
@@ -83,8 +85,10 @@ export function FilePane(props: FilePaneProps) {
   const [dragHint, setDragHint] = useState<string | null>(null)
   const [showBookmarks, setShowBookmarks] = useState(false)
   const [endpointMenuOpen, setEndpointMenuOpen] = useState(false)
+  const [uploadMenuOpen, setUploadMenuOpen] = useState(false)
   const lastClickedIdx = useRef<number>(-1)
   const endpointMenuRef = useRef<HTMLDivElement>(null)
+  const uploadMenuRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     setPathDraft(props.path)
@@ -111,6 +115,24 @@ export function FilePane(props: FilePaneProps) {
       window.removeEventListener('keydown', onKey)
     }
   }, [endpointMenuOpen])
+
+  useEffect(() => {
+    if (!uploadMenuOpen) return
+    const onDown = (e: MouseEvent) => {
+      if (uploadMenuRef.current && !uploadMenuRef.current.contains(e.target as Node)) {
+        setUploadMenuOpen(false)
+      }
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setUploadMenuOpen(false)
+    }
+    window.addEventListener('mousedown', onDown)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('mousedown', onDown)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [uploadMenuOpen])
 
   // Debounced recursive subfolder search
   useEffect(() => {
@@ -448,15 +470,59 @@ export function FilePane(props: FilePaneProps) {
           )}
         </div>
 
-        {props.connected && selectedEntries.length > 0 && props.canTransfer && (
-          <button
-            class="btn primary xs"
-            onClick={() => props.onTransferSelected(selectedEntries)}
-          >
-            <Icon name={transferIcon} size={11} />
-            {transferText} ({selectedEntries.length})
-          </button>
-        )}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
+          {props.side === 'remote' && props.connected && props.onUploadFromLocal && (
+            <div ref={uploadMenuRef} style={{ position: 'relative' }}>
+              <button
+                class="btn xs"
+                title={t('pane.uploadFilesTitle')}
+                onClick={() => setUploadMenuOpen((v) => !v)}
+              >
+                <Icon name="upload" size={11} />
+                {t('pane.uploadBtn')}
+                <Icon name="chevron-down" size={10} />
+              </button>
+              {uploadMenuOpen && (
+                <div class="popover-menu" style={{ right: 0, left: 'auto', minWidth: '150px' }}>
+                  <button
+                    class="ctx-item"
+                    title={t('pane.uploadFilesTitle')}
+                    onClick={() => {
+                      setUploadMenuOpen(false)
+                      props.onUploadFromLocal?.('files')
+                    }}
+                  >
+                    <span class="ctx-item-left">
+                      <Icon name="upload" size={12} /> {t('ctx.uploadFiles')}
+                    </span>
+                  </button>
+                  <button
+                    class="ctx-item"
+                    title={t('pane.uploadFolderTitle')}
+                    onClick={() => {
+                      setUploadMenuOpen(false)
+                      props.onUploadFromLocal?.('directory')
+                    }}
+                  >
+                    <span class="ctx-item-left">
+                      <Icon name="folder" size={12} /> {t('ctx.uploadFolder')}
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {props.connected && selectedEntries.length > 0 && props.canTransfer && (
+            <button
+              class="btn primary xs"
+              onClick={() => props.onTransferSelected(selectedEntries)}
+            >
+              <Icon name={transferIcon} size={11} />
+              {transferText} ({selectedEntries.length})
+            </button>
+          )}
+        </div>
       </div>
     )
   }
@@ -581,12 +647,12 @@ export function FilePane(props: FilePaneProps) {
 
           {props.onOpenTerminal && (
             <button
-              class="icon-btn terminal-btn"
+              class="icon-btn"
               title={t('pane.openTerminal')}
               aria-label={t('pane.openTerminal')}
               onClick={props.onOpenTerminal}
             >
-              <Icon name="terminal-prompt" size={14} />
+              <Icon name="terminal-prompt" size={13} />
             </button>
           )}
           {props.narrow && (
@@ -714,7 +780,10 @@ export function FilePane(props: FilePaneProps) {
           <div
             class="file-list"
             tabIndex={0}
-            onKeyDown={(event) => handleFileListDeleteKey(event, selectedEntries, props.onDeleteSelected)}
+            onKeyDown={(event) => {
+              handleFileListDeleteKey(event, selectedEntries, props.onDeleteSelected)
+              handleFileListRenameKey(event, selectedEntries, props.onRenameSelected)
+            }}
           >
             {props.path && props.path !== '/' && !search && (
               <div

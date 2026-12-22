@@ -13,12 +13,14 @@ export interface ContextMenuState {
   transferIcon: 'upload' | 'download' | 'arrows-up-down'
   entries: FileEntry[]
   canOpenTerminal?: boolean
+  canUploadFromLocal?: boolean
 }
 
 export interface ContextMenuCallbacks {
   onClose: () => void
   onOpenFolder: (paneId: PaneId, entry: FileEntry) => void
   onTransfer: (paneId: PaneId, entries: FileEntry[], priority?: 'high' | 'normal') => void
+  onUploadFromLocal?: (paneId: PaneId, mode: 'files' | 'directory') => void
   onEdit: (paneId: PaneId, entry: FileEntry, forceText?: boolean) => void
   onPreviewImage: (paneId: PaneId, entry: FileEntry) => void
   onTailLog: (paneId: PaneId, entry: FileEntry) => void
@@ -198,6 +200,27 @@ export function ContextMenu({
       )}
 
       <div class="ctx-sep" />
+      {menu.canUploadFromLocal && callbacks.onUploadFromLocal && (
+        <>
+          <button
+            class="ctx-item"
+            onClick={() => run(() => callbacks.onUploadFromLocal?.(menu.paneId, 'files'))}
+          >
+            <span class="ctx-item-left">
+              <Icon name="upload" size={13} /> {t('ctx.uploadFiles')}
+            </span>
+          </button>
+          <button
+            class="ctx-item"
+            onClick={() => run(() => callbacks.onUploadFromLocal?.(menu.paneId, 'directory'))}
+          >
+            <span class="ctx-item-left">
+              <Icon name="folder" size={13} /> {t('ctx.uploadFolder')}
+            </span>
+          </button>
+          <div class="ctx-sep" />
+        </>
+      )}
       <button class="ctx-item" onClick={() => run(() => callbacks.onNewFolder(menu.paneId))}>
         <span class="ctx-item-left">
           <Icon name="plus" size={13} /> {t('ctx.newFolder')}
@@ -216,6 +239,7 @@ export function ContextMenu({
             <span class="ctx-item-left">
               <Icon name="edit" size={13} /> {t('ctx.rename')}
             </span>
+            <span class="ctx-shortcut">F2</span>
           </button>
           <button class="ctx-item" onClick={() => run(() => callbacks.onCopyPath(single))}>
             <span class="ctx-item-left">
@@ -244,7 +268,7 @@ export function ContextMenu({
           }
         >
           <span class="ctx-item-left">
-            <Icon name="terminal-badge" size={14} /> {t('ctx.openTerminalHere')}
+            <Icon name="terminal-prompt" size={13} /> {t('ctx.openTerminalHere')}
           </span>
         </button>
       )}

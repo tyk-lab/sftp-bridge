@@ -1,5 +1,9 @@
 import { assert, test } from 'orca/testing'
-import { handleFileListDeleteKey, openFileListEntry } from '../src/panel/file-list-interactions.ts'
+import {
+  handleFileListDeleteKey,
+  handleFileListRenameKey,
+  openFileListEntry
+} from '../src/panel/file-list-interactions.ts'
 import type { FileEntry } from '../src/shared/types.ts'
 
 const binary: FileEntry = {
@@ -80,4 +84,42 @@ test('Delete is ignored for other targets, blocked shortcuts, and empty selectio
   handleFileListDeleteKey({ ...event, ctrlKey: true }, [binary], onDelete)
   handleFileListDeleteKey(event, [], onDelete)
   handleFileListDeleteKey(event, [binary])
+})
+
+test('F2 on the focused list triggers rename for a single selection only', () => {
+  const fileList = new EventTarget()
+  const renamed: FileEntry[] = []
+  let prevented = 0
+  const event = {
+    key: 'F2', target: fileList, currentTarget: fileList, defaultPrevented: false,
+    repeat: false, isComposing: false, altKey: false, ctrlKey: false, metaKey: false,
+    shiftKey: false, preventDefault: () => { prevented++ }
+  }
+  const onRename = (entry: FileEntry) => { renamed.push(entry) }
+
+  handleFileListRenameKey(event, [binary], onRename)
+  handleFileListRenameKey(event, [folder], onRename)
+
+  assert.deepEqual(renamed, [binary, folder])
+  assert.equal(prevented, 2)
+})
+
+test('F2 is ignored for empty/multi selections, other targets, and modifier keys', () => {
+  const fileList = new EventTarget()
+  const event = {
+    key: 'F2', target: fileList, currentTarget: fileList, defaultPrevented: false,
+    repeat: false, isComposing: false, altKey: false, ctrlKey: false, metaKey: false,
+    shiftKey: false, preventDefault: () => assert.fail('The event should remain available to its target')
+  }
+  const onRename = () => assert.fail('Rename should not open')
+
+  handleFileListRenameKey(event, [], onRename)
+  handleFileListRenameKey(event, [binary, folder], onRename)
+  handleFileListRenameKey({ ...event, target: new EventTarget() }, [binary], onRename)
+  handleFileListRenameKey({ ...event, key: 'Enter' }, [binary], onRename)
+  handleFileListRenameKey({ ...event, defaultPrevented: true }, [binary], onRename)
+  handleFileListRenameKey({ ...event, repeat: true }, [binary], onRename)
+  handleFileListRenameKey({ ...event, isComposing: true }, [binary], onRename)
+  handleFileListRenameKey({ ...event, ctrlKey: true }, [binary], onRename)
+  handleFileListRenameKey(event, [binary])
 })
