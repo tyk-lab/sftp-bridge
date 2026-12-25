@@ -6,18 +6,14 @@ export function openFileListEntry(
   side: Side,
   entry: FileEntry,
   actions: Pick<ContextMenuCallbacks, 'onOpenFolder' | 'onEdit' | 'onPreviewImage' | 'onTransfer'>,
-  canTransfer: boolean
+  _canTransfer: boolean
 ) {
   if (entry.isDirectory) {
     actions.onOpenFolder(paneId, entry)
-  } else if (side === 'remote') {
-    actions.onEdit(paneId, entry, false)
-  } else if (entry.isImage) {
+  } else if (side === 'local' && entry.isImage) {
     actions.onPreviewImage(paneId, entry)
-  } else if (entry.isEditableText) {
+  } else {
     actions.onEdit(paneId, entry, false)
-  } else if (canTransfer) {
-    actions.onTransfer(paneId, [entry])
   }
 }
 

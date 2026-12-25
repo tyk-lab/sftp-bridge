@@ -6,7 +6,13 @@ import { assert, test } from 'orca/testing'
 import type { JsonValue, OrcaWorkerApi } from 'orca/worker'
 import { setupCacheWorkspace } from '../src/worker/cache-workspace.ts'
 import { EditCache, EDIT_CACHE_TTL_MS, type EditCacheOptions } from '../src/worker/edit-cache.ts'
-import { cacheRelativePath, findCacheWorkspace } from '../src/worker/edit-cache-files.ts'
+import {
+  cacheRelativePath,
+  findCacheWorkspace,
+  findLocalFileWorkspace,
+  fromLocalVirtualPath,
+  toLocalVirtualPath
+} from '../src/worker/edit-cache-files.ts'
 
 function cacheOptions(upload: EditCacheOptions['upload']): EditCacheOptions {
   const data = new Map<string, JsonValue>()
@@ -218,4 +224,27 @@ test('edit cache TTL and disconnect preserve recent, dirty, active and unowned f
     await cache.shutdown()
     await rm(root, { recursive: true, force: true })
   }
+})
+
+test('findLocalFileWorkspace picks the deepest local workspace and local virtual paths round-trip', () => {
+  const workspaces = [
+    { id: 'remote', kind: 'folder', path: 'C:\\work', hostId: 'ssh:box' },
+    { id: 'outer', kind: 'folder', path: 'C:\\work', hostId: 'local' },
+    { id: 'inner', kind: 'worktree', path: 'C:\\work\\project', hostId: 'local' },
+    { id: 'sibling', kind: 'folder', path: 'C:\\work2', hostId: null }
+  ]
+  assert.deepEqual(findLocalFileWorkspace('C:\\work\\project\\README.md', workspaces), {
+    workspaceId: 'inner',
+    relativePath: 'README.md'
+  })
+  assert.deepEqual(findLocalFileWorkspace('C:\\work\\configs\\app.toml', workspaces), {
+    workspaceId: 'outer',
+    relativePath: 'configs/app.toml'
+  })
+  assert.equal(findLocalFileWorkspace('C:\\other\\file.txt', workspaces), undefined)
+
+  const winVirtual = toLocalVirtualPath('C:\\Users\\tyk\\README.md')
+  assert.equal(winVirtual, '/win/C/Users/tyk/README.md')
+  assert.equal(fromLocalVirtualPath(winVirtual), 'C:\\Users\\tyk\\README.md')
+  assert.equal(fromLocalVirtualPath('/posix/home/tyk/README.md'), '/home/tyk/README.md')
 })

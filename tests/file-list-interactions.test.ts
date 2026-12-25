@@ -45,7 +45,7 @@ test('double-click sends all remote files to the normal editor and still enters 
     ['editor', 'right', image, false],
     ['folder', 'right', folder],
     ['preview', 'left', image],
-    ['transfer', 'left', [binary]]
+    ['editor', 'left', binary, false]
   ])
 })
 

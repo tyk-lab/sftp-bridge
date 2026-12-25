@@ -24,6 +24,61 @@ export function findCacheWorkspace(
   )?.id
 }
 
+export function findLocalFileWorkspace(
+  filePath: string,
+  workspaces: ReadonlyArray<{ id: string; kind: string; path: string; hostId: string | null }>
+): { workspaceId: string; relativePath: string } | undefined {
+  const absFile = resolve(filePath)
+  const normFile = normalizeWorkspacePath(absFile)
+  let best: { workspaceId: string; normRoot: string; rootPath: string } | undefined
+
+  for (const ws of workspaces) {
+    if (ws.hostId !== 'local' && ws.hostId !== null) continue
+    if (!ws.path) continue
+    const normRoot = normalizeWorkspacePath(ws.path)
+    const prefix = normRoot === '/' ? '/' : `${normRoot}/`
+    if (!normFile.startsWith(prefix)) continue
+    if (!best || normRoot.length > best.normRoot.length) {
+      best = { workspaceId: ws.id, normRoot, rootPath: ws.path }
+    }
+  }
+  if (!best) return undefined
+
+  const normalizedAbs = absFile.replace(/\\/g, '/')
+  const normalizedRoot = resolve(best.rootPath).replace(/\\/g, '/').replace(/\/$/, '')
+  const relativePath = normalizedAbs.slice(normalizedRoot.length + 1)
+  if (!relativePath || relativePath.startsWith('/') || relativePath.split('/').includes('..')) {
+    return undefined
+  }
+  return { workspaceId: best.workspaceId, relativePath }
+}
+
+export const LOCAL_EDIT_HOST_ID = '__local__'
+
+export function toLocalVirtualPath(filePath: string): string {
+  const abs = resolve(filePath)
+  const winMatch = /^([A-Za-z]):[\\/](.*)$/.exec(abs)
+  if (winMatch) {
+    const drive = winMatch[1].toUpperCase()
+    const rest = winMatch[2].replace(/\\/g, '/').replace(/^\/+/, '')
+    return `/win/${drive}/${rest}`
+  }
+  const posixPath = abs.replace(/\\/g, '/').replace(/^\/+/, '')
+  return `/posix/${posixPath}`
+}
+
+export function fromLocalVirtualPath(virtualPath: string): string {
+  const winMatch = /^\/win\/([A-Za-z])\/(.+)$/.exec(virtualPath)
+  if (winMatch) {
+    return `${winMatch[1]}:\\${winMatch[2].replace(/\//g, '\\')}`
+  }
+  const posixMatch = /^\/posix\/(.+)$/.exec(virtualPath)
+  if (posixMatch) {
+    return `/${posixMatch[1]}`
+  }
+  throw new Error(`无效的本地编辑虚拟路径：${virtualPath}`)
+}
+
 export function digest(data: Uint8Array | string): string {
   return createHash('sha256').update(data).digest('hex')
 }

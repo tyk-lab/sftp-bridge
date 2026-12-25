@@ -785,11 +785,16 @@ function App() {
       if (!pane.endpoint) return
       try {
         let fallback: Extract<NativeEditorResult, { kind: 'fallback' }> | undefined
-        if (pane.endpoint.kind === 'remote' && !forceText) {
-          const native = await requestWorker('editor.openRemote', {
-            path: entry.path,
-            hostId: pane.endpoint.hostId
-          })
+        if (!forceText) {
+          const native =
+            pane.endpoint.kind === 'remote'
+              ? await requestWorker('editor.openRemote', {
+                  path: entry.path,
+                  hostId: pane.endpoint.hostId
+                })
+              : await requestWorker('editor.openLocal', {
+                  path: entry.path
+                })
           if (native.kind === 'opened') {
             if (native.showWorkspaceManually) {
               notify(t('cache.showWorkspace', { directory: native.directory }))

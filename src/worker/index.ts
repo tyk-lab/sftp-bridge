@@ -1079,6 +1079,11 @@ export default function activate(orca: OrcaWorkerApi): void {
     const maxKB = Math.min(4096, Math.max(64, Math.floor(settings.maxEditableFileKB)))
     return nativeEditor.open(hostId, path, maxKB * 1024)
   })
+  handle('editor.openLocal', async ({ path }) => {
+    const settings = await loadSettings()
+    const maxKB = Math.min(4096, Math.max(64, Math.floor(settings.maxEditableFileKB)))
+    return nativeEditor.openLocal(path, maxKB * 1024)
+  })
   handle('nativeEditor.setupCacheWorkspace', () => nativeEditor.setupCacheWorkspace())
   handle('editor.cleanCache', () => nativeEditor.cache.clean())
   handle('editor.releaseCache', () => nativeEditor.cache.releaseClosedEditors())

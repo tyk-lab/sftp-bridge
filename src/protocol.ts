@@ -182,6 +182,10 @@ declare module 'orca' {
       input: { path: string; hostId: string }
       output: NativeEditorResult
     }
+    'editor.openLocal': {
+      input: { path: string }
+      output: NativeEditorResult
+    }
     'nativeEditor.setupCacheWorkspace': {
       output: { workspaceId: string }
     }
